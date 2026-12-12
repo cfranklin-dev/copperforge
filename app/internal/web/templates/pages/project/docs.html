@@ -1,0 +1,55 @@
+{{/* Docs tab (issue #105): the project's docs/copperforge/ pages, rendered
+     by web/markdown.go, and the docs runs. */}}
+{{define "project-tab-docs"}}{{$p := .Data.Project}}{{$o := .Data.Docs}}
+<div class="row small" id="docs-head">
+  <span class="muted"><code>docs/copperforge/</code> on <code>{{$p.DefaultBranch}}</code>{{with $o.Commit}} at <code>{{short .}}</code>{{end}}; {{if $p.DocsAuto}}updated after every merge{{else}}updated when you regenerate it{{end}}.</span>
+  <form class="push" method="post" action="/projects/{{$p.ID}}/docs/auto">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="on" value="{{if $p.DocsAuto}}0{{else}}1{{end}}">
+    <button type="submit" class="secondary small" title="Each update is a run that uses API credits">{{if $p.DocsAuto}}Stop updating after merges{{else}}Update after every merge{{end}}</button>
+  </form>
+  <form method="post" action="/projects/{{$p.ID}}/docs/regenerate">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <button type="submit" class="small" title="Write the documentation now and publish it on {{$p.DefaultBranch}} (waits for the project's other runs)">Regenerate docs</button>
+  </form>
+</div>
+{{if $o.Busy}}<p class="alert warn small">The repository is busy; reload in a moment to see the documentation.</p>{{end}}
+{{with $o.Error}}<p class="alert error small">{{.}}</p>{{end}}
+<nav class="tabs" aria-label="Documentation pages">
+  {{range $o.Pages}}<a href="/projects/{{$p.ID}}/docs?page={{.Key}}" {{if eq .Key $o.Current.Key}}aria-current="page"{{end}}>{{.Title}}{{if not .Exists}} <span class="muted">(none)</span>{{end}}</a>{{end}}
+</nav>
+<section class="card stack doc-page" id="doc-page">
+  {{if $o.Current.Exists}}
+  {{if $o.Current.Truncated}}<p class="alert warn small">This file is longer than the Docs tab shows; the rest is cut off.</p>{{end}}
+  {{$o.Current.HTML}}
+  <p class="small muted">Source: <code>{{$o.Current.Path}}</code></p>
+  {{else}}
+  <p class="muted"><code>{{$o.Current.Path}}</code> ({{$o.Current.About}}) does not exist on {{$p.DefaultBranch}} yet.
+    Use <strong>Regenerate docs</strong> to write it.</p>
+  {{end}}
+</section>
+<section class="card">
+  <h2>Docs runs</h2>
+  {{if $o.Workflow}}
+  <p class="small muted">Workflow <a href="/workflows/{{$o.Workflow.ID}}">{{$o.Workflow.Name}}</a>{{if $o.Workflow.Disabled}} (disabled){{end}}.</p>
+  {{if $o.Runs}}
+  <div class="table-wrap">
+  <table class="compact">
+    <thead><tr><th>Run</th><th>Trigger</th><th>Status</th><th>Created</th><th>Published</th></tr></thead>
+    <tbody>
+    {{range $o.Runs}}
+    <tr>
+      <td><a href="/runs/{{.ID}}">#{{.ID}}</a></td>
+      <td>{{.Trigger}}</td>
+      <td>{{template "status" .Status}}</td>
+      <td>{{template "time" .CreatedAt}}</td>
+      <td>{{if .MergeCommit}}{{template "commit-link" (dict "P" $p.ID "H" .MergeCommit)}}{{else}}<span class="muted">no</span>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}<p class="muted">No docs runs yet.</p>{{end}}
+  {{else}}<p class="muted">No docs runs yet.</p>{{end}}
+</section>
+{{end}}

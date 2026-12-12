@@ -1,0 +1,154 @@
+{{/* A node's Tunnels tab (issue #142): the node's Cloudflare tunnel (one per node, cloudflared as a
+     coppersmith user service) beside its hostname -> service routes. Data: the page (nodeView in .Data). */}}
+{{define "node-tab-tunnels"}}
+{{$d := .Data}}{{$n := $d.Node}}{{$t := $d.Tunnel}}{{$on := $t.On}}
+{{- /* While the tunnel is being changed the whole tab polls, so the routes appear when it is on. */}}
+<div id="node-tunnels"
+  {{- if or (eq $t.State "installing") (eq $t.State "removing")}} hx-get="/nodes/{{$n.ID}}/tunnels" hx-trigger="every 3s" hx-select="#node-tunnels" hx-target="#node-tunnels" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap"{{end}}>
+{{if $on}}<div class="tunnel-layout">{{end}}
+<section class="card stack" id="node-tunnel">
+  <div class="card-head">
+    <h2>Cloudflare tunnel</h2> {{template "tunnel-badge" $t.State}}
+    {{if or $on (eq $t.State "failed")}}
+    <div class="actions">
+      <form method="post" action="/nodes/{{$n.ID}}/tunnels/off"
+        hx-confirm="Turn the tunnel off for {{$n.Name}}? cloudflared is removed from the node, and the tunnel {{$t.TunnelName}} and the DNS records of its {{len $t.Routes}} routes are deleted from Cloudflare. Ports closed for tunnel-only apps open again.">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <button class="danger small" type="submit">Turn off</button>
+      </form>
+    </div>{{end}}
+  </div>
+  {{if eq $t.State "noapi"}}
+  <p class="small">Publishes this node's services at your hostnames without opening a port. Needs a Cloudflare API token (<a href="/settings#cloudflare">Settings</a>).</p>
+  {{with $t.Error}}<div class="alert error small">{{.}}</div>{{end}}
+  {{else if or (eq $t.State "off") (eq $t.State "failed")}}
+  {{if eq $t.State "failed"}}<div class="alert error small">{{$t.Error}}</div>
+  <p class="small">Try again, or turn the tunnel off to remove what was set up.</p>
+  {{else}}
+  <p class="small">Publishes this node's services at your hostnames without opening a port. Turning it on:</p>
+  <ul class="small">{{range $t.Plan}}<li>{{.}}</li>{{end}}</ul>
+  {{end}}
+  {{if ne $n.Status "active"}}<div class="alert warn small">The node must be approved before it can run a tunnel.</div>
+  {{else if not $d.Connected}}<div class="alert warn small">The node's agent is not connected; the tunnel can be turned on once it is.</div>{{end}}
+  <form method="post" action="/nodes/{{$n.ID}}/tunnels/on"><input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="actions"><button type="submit" {{if or (not $d.Connected) (ne $n.Status "active")}}disabled{{end}}>{{if eq $t.State "failed"}}Try again{{else}}Turn on tunnel{{end}}</button></div></form>
+  {{else if eq $t.State "installing"}}
+  <p class="small muted">Setting up the tunnel {{$t.TunnelName}} and installing cloudflared {{$t.Pinned}} on the node…</p>
+  {{else if eq $t.State "removing"}}
+  <p class="small muted">Removing cloudflared from the node and the tunnel {{$t.TunnelName}} from Cloudflare…</p>
+  {{else}}
+  {{with $t.Error}}<div class="alert {{if eq $t.State "down"}}error{{else}}warn{{end}} small">{{.}}</div>{{end}}
+  <dl class="kv small">
+    <dt>Tunnel</dt><dd>{{$t.TunnelName}} <code>{{$t.TunnelID}}</code></dd>
+    <dt>cloudflared</dt><dd>{{$t.Version}}{{if ne $t.Version $t.Pinned}} <span class="hint">update to {{$t.Pinned}} pending</span>{{end}} · user service of <code>coppersmith</code></dd>
+    <dt>Connections</dt><dd>{{if $t.Conns}}{{len $t.Conns}} to Cloudflare ({{range $i, $c := $t.Conns}}{{if $i}}, {{end}}{{$c.Colo}}{{end}}){{else}}<span class="muted">none</span>{{end}}</dd>
+    <dt>Set up</dt><dd>{{template "time" $t.Since}}</dd>
+  </dl>
+  {{end}}
+</section>
+{{if $on}}
+<section class="card stack" id="node-tunnel-routes">
+  <div class="card-head"><h2>Routes</h2> <span class="hint">{{len $t.Routes}} hostname{{if ne (len $t.Routes) 1}}s{{end}}</span></div>
+  {{if $t.Routes}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Hostname</th><th>Service</th><th>Public port</th><th>DNS</th><th></th></tr></thead>
+    <tbody>
+    {{range $t.Routes}}<tr>
+      <td class="tunnel-host"><a href="https://{{.Hostname}}" hx-boost="false" target="_blank" rel="noopener">{{.Hostname}}</a></td>
+      <td>{{if .App}}<a href="/projects/{{.ProjectID}}/deploy">{{.ProjectName}}</a> {{.Env}} · {{end}}
+        {{- with .Service}}<code>{{.}}</code>{{else}}<span class="muted">no port in the deployment settings</span>{{end}}
+        {{- if .NoVerify}} <span class="hint">certificate not checked</span>{{end}}</td>
+      <td>{{if not .App}}<span class="muted">n/a</span>{{else if .TunnelOnly}}<span class="badge s-canceled">closed</span>{{else}}open{{end}}</td>
+      <td>{{if eq .DNSState "ok"}}<span class="badge s-succeeded">ok</span>{{else if eq .DNSState "pending"}}<span class="badge s-pending" title="{{.DNSError}}">pending</span>{{else}}<span class="badge s-failed" title="{{.DNSError}}">error</span>{{end}}</td>
+      <td class="num"><div class="actions">
+        <a class="button secondary small" href="/nodes/{{$n.ID}}/tunnels?edit={{.ID}}#tunnel-add">Edit</a>
+        <form method="post" action="/nodes/{{$n.ID}}/tunnels/routes/{{.ID}}/delete"
+          hx-confirm="Delete the route {{.Hostname}}? Its DNS record is removed from Cloudflare.">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <button class="danger small" type="submit">Delete</button>
+        </form>
+      </div></td>
+    </tr>{{end}}
+    </tbody>
+  </table></div>
+  {{else}}<p class="muted">No routes yet. Add one below to publish an app or a port of this node.</p>{{end}}
+</section>
+</div>
+<details class="card fold" id="tunnel-add" {{if $t.FormOpen}}open{{end}}>
+  <summary><span class="fold-title">{{if $t.Form.Edit}}Edit route{{else}}Add a route{{end}}</span> <span class="hint">a hostname for an app or a local port</span></summary>
+  {{template "node-tunnel-form" .}}
+</details>
+{{end}}
+</div>
+{{end}}
+
+{{/* The add/edit route form; changing the service re-renders it (POST /nodes/{id}/tunnels/form, never saves).
+     Data: the page (nodeView in .Data). */}}
+{{define "node-tunnel-form"}}
+{{$d := .Data}}{{$n := $d.Node}}{{$tf := $d.Tunnel.Form}}{{$f := $tf.Form}}
+<form class="fold-body stack" id="node-tunnel-form" method="post" action="/nodes/{{$n.ID}}/tunnels/routes{{if $tf.Edit}}/{{$tf.Edit}}{{end}}">
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  {{if $tf.Edit}}<input type="hidden" name="edit" value="{{$tf.Edit}}">{{end}}
+  {{with index $f.Errors "_"}}<div class="alert error small" role="alert">{{.}}</div>{{end}}
+  {{with $tf.ZoneErr}}<div class="alert error small" role="alert">{{.}}</div>{{end}}
+  <div class="form-grid">
+    <div>
+      <label for="subdomain">Name <span class="hint">(e.g. shop; empty = the domain; one level only on free certificates)</span></label>
+      <input id="subdomain" name="subdomain" type="text" value="{{$f.Get "subdomain"}}" maxlength="200" spellcheck="false" placeholder="@ (the domain itself)">
+      {{template "field-error" index $f.Errors "subdomain"}}
+    </div>
+    <div>
+      <label for="zone">Domain</label>
+      <select id="zone" name="zone">{{range $tf.Zones}}<option {{if eq . ($f.Get "zone")}}selected{{end}}>{{.}}</option>{{end}}</select>
+      {{template "field-error" index $f.Errors "zone"}}
+    </div>
+  </div>
+  <div>
+    <label for="service">Service</label>
+    <select id="service" name="service" hx-post="/nodes/{{$n.ID}}/tunnels/form" hx-trigger="change" hx-include="closest form" hx-target="#node-tunnel-form" hx-swap="outerHTML">
+      {{if $tf.Apps}}<optgroup label="Apps deployed on this node">
+        {{range $tf.Apps}}<option value="{{.Value}}" {{if eq .Value $tf.Service}}selected{{end}}>{{.Label}}</option>{{end}}
+      </optgroup>{{end}}
+      <option value="local" {{if eq $tf.Service "local"}}selected{{end}}>A port on the node (localhost)</option>
+    </select>
+    {{template "field-error" index $f.Errors "service"}}
+  </div>
+  {{if eq $tf.Service "local"}}
+  <div class="form-grid">
+    <div>
+      <label for="scheme">Protocol</label>
+      <select id="scheme" name="scheme">
+        <option value="http" {{if ne ($f.Get "scheme") "https"}}selected{{end}}>http</option>
+        <option value="https" {{if eq ($f.Get "scheme") "https"}}selected{{end}}>https</option>
+      </select>
+    </div>
+    <div>
+      <label for="port">Port on localhost</label>
+      <input id="port" name="port" type="number" min="1" max="65535" value="{{$f.Get "port"}}" required>
+      {{template "field-error" index $f.Errors "port"}}
+    </div>
+  </div>
+  <label class="checkbox"><input type="checkbox" name="no_verify" {{if eq ($f.Get "no_verify") "on"}}checked{{end}}>
+    <span>Don't verify the service's certificate (https with a self-signed certificate)</span></label>
+  {{else}}
+  <label class="checkbox"><input type="checkbox" name="tunnel_only" {{if eq ($f.Get "tunnel_only") "on"}}checked{{end}}>
+    <span>Tunnel only: close the app's public port in the node's firewall now, so it is reachable only through Cloudflare</span></label>
+  <p class="small muted">The route follows the app's port and node. Tunnel only moves the health check URL to this hostname.</p>
+  {{end}}
+  <p class="small muted">Creates a proxied CNAME; names with a DNS record Copperforge did not create are refused.</p>
+  <div class="actions"><button type="submit">{{if $tf.Edit}}Save route{{else}}Add route{{end}}</button>
+    {{if $tf.Edit}}<a class="button secondary" href="/nodes/{{$n.ID}}/tunnels">Cancel</a>{{end}}</div>
+</form>
+{{end}}
+
+{{/* A tunnel state badge. Data: the state string. */}}
+{{define "tunnel-badge"}}
+{{- if eq . "healthy"}}<span class="badge s-succeeded">connected</span>
+{{- else if eq . "down"}}<span class="badge s-failed">down</span>
+{{- else if eq . "failed"}}<span class="badge s-failed">failed</span>
+{{- else if eq . "unknown"}}<span class="badge s-pending">unknown</span>
+{{- else if eq . "installing"}}<span class="badge s-running">setting up</span>
+{{- else if eq . "removing"}}<span class="badge s-running">removing</span>
+{{- else if eq . "noapi"}}<span class="badge s-canceled">not configured</span>
+{{- else}}<span class="badge s-canceled">off</span>{{end}}
+{{- end}}

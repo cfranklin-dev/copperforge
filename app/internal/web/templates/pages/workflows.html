@@ -1,0 +1,17 @@
+{{define "title"}}Workflows{{end}}
+{{define "content"}}{{$d := .Data}}
+<div class="page-head">
+  <h1>Workflows</h1>
+  <div class="actions"><a class="button" href="/workflows/new">New workflow</a></div>
+</div>
+{{- /* Built-in filter (issue #137): the box comes before the hidden 0, so a
+     ticked box sends builtin=1 first; see handleWorkflows. */}}
+<form class="toolbar" method="get" action="/workflows">
+  <label class="checkbox"><input type="checkbox" name="builtin" value="1"{{if $d.ShowBuiltin}} checked{{end}}
+    _="on change call (closest <form/>).requestSubmit()">
+    <span>Show built-in workflows{{with $d.Hidden}} <span class="hint">({{.}} hidden)</span>{{end}}</span></label>
+  <input type="hidden" name="builtin" value="0">
+</form>
+{{if or $d.Workflows (not $d.Hidden)}}{{template "workflow-table" $d.Workflows}}
+{{else}}<p class="muted">Only built-in workflows exist. Tick the box above to show them.</p>{{end}}
+{{end}}

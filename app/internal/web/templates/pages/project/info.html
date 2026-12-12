@@ -1,0 +1,93 @@
+{{/* Info tab: description, repository, project context, agents at work,
+     the last major change and ticket counts. */}}
+{{define "project-tab-info"}}{{$d := .Data}}{{$p := $d.Project}}
+<div class="card stack">
+  {{with $p.Description}}<p>{{.}}</p>{{end}}
+  <div class="row small">
+    <span>Repository: {{with $p.RepoURL}}<code>{{.}}</code>{{else}}<span class="muted">none</span>{{end}}</span>
+    <span>Branch: <code>{{$p.DefaultBranch}}</code></span>
+    <span>Tickets: <a href="/projects/{{$p.ID}}/tickets?status=active">{{$d.OpenTickets}} open</a> <span class="muted">({{range $i, $st := ticketStatuses}}{{if $i}} · {{end}}{{statusLabel $st}} {{index $d.TicketCounts $st}}{{end}})</span></span>
+    <span class="muted">Updated {{template "time" $p.UpdatedAt}}</span>
+    {{if $d.Wizard}}<a href="/projects/{{$p.ID}}/setup">First build and dev link</a>{{end}}
+    <a class="button secondary small push" href="/projects/{{$p.ID}}/reconcile" title="Have Claude bring the repository and the containers in line with how Copperforge runs apps">Reconcile</a>
+    {{if $p.RepoURL}}<a class="button secondary small" href="/projects/{{$p.ID}}/analyze" title="Have Claude read the repository and write the project context">Analyze with Claude</a>{{end}}
+  </div>
+  {{template "analysis-status" (dict "Data" $p)}}
+  {{if $p.Context}}
+  <details><summary>Project context ({{len $p.Context}} characters)</summary><pre>{{$p.Context}}</pre></details>
+  {{else}}<p class="muted small">No project context yet. <a href="/projects/{{$p.ID}}/edit">Add some</a>.</p>{{end}}
+  {{with $d.ScopeChanges}}
+  <div id="scope-changes">
+    <h3>Scope changes</h3>
+    <ul class="small">{{range .}}<li><a href="/projects/{{$p.ID}}/scope/{{.ID}}">{{if eq .Status "accepted"}}{{.Note}}{{else if eq .Status "drafting"}}Change for ticket #{{.TicketID}}{{else}}{{or .Note (printf "Change #%d" .ID)}}{{end}}</a>
+      {{- if eq .Status "pending"}} <span class="badge s-awaiting_approval">waiting for review</span>{{else if eq .Status "drafting"}} <span class="badge s-running">drafting</span>{{end}}</li>{{end}}</ul>
+  </div>
+  {{end}}
+</div>
+<div class="two-col">
+  {{template "agents-at-work" .}}
+  <section class="card stack" id="last-change">
+    <h2>Last major change</h2>
+    {{with $d.LastChange}}
+    <p class="small"><a href="/runs/{{.Run.ID}}">Run #{{.Run.ID}}</a> of <a href="/workflows/{{.Run.WorkflowID}}">{{.Run.WorkflowName}}</a>
+      succeeded {{template "time" .Run.FinishedAt}}{{with .Run.GitBranch}} · branch <code>{{.}}</code>{{end}}{{if .Run.GitPushed}} (pushed){{end}}.</p>
+    {{with .Run.Input}}<p class="small">Task: {{truncate 200 (firstLine .)}}</p>{{end}}
+    {{if .Summary}}
+    <div class="small muted">From step &ldquo;{{.StepName}}&rdquo;{{with .AgentName}} ({{.}}){{end}}:</div>
+    <div class="prewrap summary">{{.Summary}}{{if .Truncated}}…{{end}}</div>
+    {{end}}
+    {{else}}<p class="muted">No run of this project has succeeded yet.</p>{{end}}
+  </section>
+</div>
+{{end}}
+
+{{/* The repository analysis state (issue #18); polls while it runs. */}}
+{{define "analysis-status"}}{{with .Data}}
+{{if eq .AnalysisStatus "running"}}
+<div id="analysis-status" class="alert small" hx-get="/projects/{{.ID}}/analysis" hx-trigger="load delay:3s" hx-swap="outerHTML">
+  Claude is analyzing the repository (a few minutes); the page reloads when it is done.</div>
+{{else if eq .AnalysisStatus "failed"}}
+<div id="analysis-status" class="alert error small">The repository analysis failed{{with .AnalyzedAt}} ({{template "time" .}}){{end}}: {{.AnalysisError}}.
+  The project context was not changed. <a href="/projects/{{.ID}}/analyze">Try again</a></div>
+{{else if eq .AnalysisStatus "done"}}
+<p id="analysis-status" class="small muted">Project context written by Claude{{with .AnalyzedAt}} {{template "time" .}}{{end}}.</p>
+{{end}}
+{{end}}{{end}}
+
+{{/* The "Agents at work" card (issues #31, #63). It re-renders itself from
+     /projects/{id}/agents, quickly while runs are active. Action summaries
+     are model output: they are only ever rendered as escaped text. */}}
+{{define "agents-at-work"}}{{$d := .Data}}{{$p := $d.Project}}
+<section class="card stack" id="agents-at-work" hx-get="/projects/{{$p.ID}}/agents" hx-trigger="every {{if $d.Active}}3s{{else}}15s{{end}}"
+  hx-target="this" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap">
+  <h2>Agents at work</h2>
+  {{if $d.Working}}
+  <ul class="plain agent-bubbles" aria-live="polite">
+    {{range $d.Working}}
+    <li class="agent-bubble">
+      <span class="agent-avatar" aria-hidden="true">{{template "icon" "chat-dots"}}</span>
+      <div class="agent-speech">
+        <div class="small"><strong>{{.AgentName}}</strong> <span class="muted">· {{.StepName}} · <a href="/runs/{{.RunID}}">run #{{.RunID}}</a>{{if .ParentRunID}} (in run #{{.ParentRunID}}){{end}}</span></div>
+        <div class="agent-status">{{with .Action}}{{.}}{{else}}<span class="muted">Getting started…</span>{{end}}</div>
+      </div>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+  {{if $d.Active}}
+  <ul class="plain">
+    {{range $d.Active}}
+    <li>
+      {{template "status" .RunStatus}}
+      {{if .AgentName}}<strong>{{.AgentName}}</strong> on step &ldquo;{{.StepName}}&rdquo;
+      {{else if .StepName}}Step &ldquo;{{.StepName}}&rdquo;{{if eq .StepKind "commit" "merge" "workflows"}} ({{.StepKind}}){{else if eq .StepKind "close_ticket"}} (close ticket){{end}}
+      {{else}}Waiting to start{{end}}
+      · <a href="/runs/{{.RunID}}">run #{{.RunID}}</a> of <a href="/workflows/{{.WorkflowID}}">{{.WorkflowName}}</a>
+      <span class="muted small">{{template "time" .CreatedAt}}</span>
+    </li>
+    {{end}}
+  </ul>
+  {{else}}<p class="muted">No agent is working on this project right now.</p>{{end}}
+  <p class="small agents-roster">{{if $d.Agents}}Agents in this project's workflows: {{range $i, $a := $d.Agents}}{{if $i}}, {{end}}{{$a}}{{end}}.{{else}}<span class="muted">No workflow steps use an agent yet.</span>{{end}}</p>
+</section>
+{{end}}

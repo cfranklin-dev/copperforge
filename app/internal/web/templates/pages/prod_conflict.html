@@ -1,0 +1,78 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{/* The prod conflict page (issue #166): the files prod and dev changed
+     differently, each side's diff, and a choice per file (dev's version,
+     prod's, or an edited merge) that merges prod into dev. Data:
+     prodConflictView. */}}
+{{$v := .Data}}{{$p := $v.Project}}{{$rep := $v.Report}}
+<div class="page-head">
+  <div>
+    <h1>Resolve the prod conflict</h1>
+    <div class="muted small"><a href="/projects/{{$p.ID}}/branches">{{$p.Name}} · Branches</a></div>
+  </div>
+</div>
+{{if eq $v.State "conflict"}}
+<section class="card stack" id="prod-conflict-intro">
+  <p><code>{{$v.Prod}}</code> and <code>{{$rep.Target}}</code> both changed {{len $rep.Files}} file(s) since {{template "commit-link" (dict "P" $p.ID "H" $rep.Base)}}, so Promote stops.
+    Pick a version per file: <code>{{$v.Prod}}</code> is merged into <code>{{$rep.Target}}</code> with your choices; nothing is promoted or pushed from here.</p>
+  <div class="two-col">
+  {{with $rep.TargetLog}}<div><p class="small"><strong>{{$rep.Target}} since the split:</strong></p>
+  <ul class="small">{{range .}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+  {{with $v.ProdLog}}<div><p class="small"><strong>{{$v.Prod}} since the split:</strong></p>
+  <ul class="small">{{range .}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+  </div>
+  <form method="post" action="/projects/{{$p.ID}}/deploy/conflict/resolve" class="row"
+    hx-confirm="Start a run in which Copperforge's built-in merge resolver merges {{$v.Prod}} into {{$rep.Target}} and resolves the conflicts? You approve its diff before it is merged; nothing is pushed or promoted.">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <input type="hidden" name="confirm" value="yes">
+    <button type="submit" class="small secondary">Resolve with Claude instead…</button>
+  </form>
+</section>
+<form method="post" action="/projects/{{$p.ID}}/deploy/conflict" class="stack" id="prod-conflict-form"
+  hx-confirm="Merge {{$v.Prod}} into {{$rep.Target}} with these choices?">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="confirm" value="yes">
+  <input type="hidden" name="dev" value="{{$rep.TargetCommit}}">
+  <input type="hidden" name="prod" value="{{$rep.BranchCommit}}">
+  <input type="hidden" name="files" value="{{len $rep.Files}}">
+  {{with $v.Bad}}<div class="alert error">{{.}}</div>{{end}}
+  {{range $i, $f := $rep.Files}}{{$pick := $v.Pick $f.Path}}
+  <section class="card stack">
+    <h2><code>{{$f.Path}}</code></h2>
+    <input type="hidden" name="path-{{$i}}" value="{{$f.Path}}">
+    <div class="conflict-sides">
+      {{template "conflict-side" (dict "Name" $rep.Target "Side" $f.Target)}}
+      {{template "conflict-side" (dict "Name" $v.Prod "Side" $f.Branch)}}
+    </div>
+    <div class="row">
+      <label class="checkbox"><input type="radio" name="pick-{{$i}}" value="dev" required {{if eq $pick "dev"}}checked{{end}}>
+        <span>Keep {{$rep.Target}}'s version{{if $f.Target.Deleted}} (deleted){{end}}</span></label>
+      <label class="checkbox"><input type="radio" name="pick-{{$i}}" value="prod" {{if eq $pick "prod"}}checked{{end}}>
+        <span>Take {{$v.Prod}}'s version{{if $f.Branch.Deleted}} (deleted){{end}}</span></label>
+      {{if $f.Editable}}<label class="checkbox"><input type="radio" name="pick-{{$i}}" value="edit" {{if eq $pick "edit"}}checked{{end}}>
+        <span>Use the edited version below</span></label>{{end}}
+    </div>
+    {{if $f.Editable}}
+    <div>
+      <label for="text-{{$i}}">Edited version <span class="hint">remove the conflict markers and keep what belongs</span></label>
+      <textarea id="text-{{$i}}" name="text-{{$i}}" class="mono tall" spellcheck="false">
+{{$v.Text $f}}</textarea>
+    </div>
+    {{else}}<p class="small muted">One side deleted this file, or it is not text, so only one whole version can be kept.</p>{{end}}
+  </section>
+  {{end}}
+  <div class="actions"><button type="submit">Merge {{$v.Prod}} into {{$rep.Target}}</button>
+    <a class="button secondary" href="/projects/{{$p.ID}}/branches">Cancel</a></div>
+</form>
+{{else if eq $v.State "clean"}}
+<div class="card"><p><code>{{$v.Prod}}</code> merges into <code>{{$p.DefaultBranch}}</code> without conflicts now: promote it from the <a href="/projects/{{$p.ID}}/branches">Branches</a> tab.</p></div>
+{{else if eq $v.State "busy"}}
+<div class="card"><p class="muted">The repository is busy with another operation. Reload in a moment.</p></div>
+{{else}}
+<div class="alert error">Could not read the conflict: {{$v.Error}}</div>
+{{end}}
+<dialog id="commit-diff" class="modal" aria-labelledby="commit-diff-title">
+  <div id="commit-diff-body"><p class="muted small">Loading the commit…</p></div>
+  <div class="actions"><button type="button" class="secondary small" _="on click call #commit-diff.close()">Close</button></div>
+</dialog>
+{{end}}

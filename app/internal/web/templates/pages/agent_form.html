@@ -1,0 +1,78 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{$f := .Data}}{{$x := $f.Extra}}
+<div class="page-head"><h1>{{.Title}}</h1></div>
+{{if $x.Builtin}}<p class="muted small">A built-in agent: only the model, effort and output limit can change. Clone it for an editable copy.</p>{{end}}
+<form class="card stack" method="post" action="{{if $x.ID}}/agents/{{$x.ID}}{{else}}/agents{{end}}">
+  <div class="form-grid">
+    <div>
+      <label for="name">Name</label>
+      <input id="name" name="name" type="text" value="{{$f.Get "name"}}" required maxlength="100" {{if $x.Builtin}}readonly{{else}}autofocus{{end}}>
+      {{template "field-error" index $f.Errors "name"}}
+    </div>
+    <div>
+      <label for="role">Role <span class="hint">(short description)</span></label>
+      <input id="role" name="role" type="text" value="{{$f.Get "role"}}" maxlength="300" {{if $x.Builtin}}readonly{{end}}>
+      {{template "field-error" index $f.Errors "role"}}
+    </div>
+  </div>
+  <div class="form-grid">
+    <div>
+      <label for="model">Model <span class="hint">(pick or type an ID)</span></label>
+      <input id="model" name="model" type="text" list="model-list" value="{{$f.Get "model"}}" required maxlength="100" autocomplete="off" spellcheck="false">
+      <datalist id="model-list">
+        {{range $x.Models}}<option value="{{.ID}}">{{.DisplayName}}</option>{{end}}
+      </datalist>
+      {{template "field-error" index $f.Errors "model"}}
+    </div>
+    <div>
+      <label for="effort">Effort</label>
+      <select id="effort" name="effort">
+        {{range $x.Efforts}}<option value="{{.}}" {{if eq . ($f.Get "effort")}}selected{{end}}>{{.}}</option>{{end}}
+      </select>
+      {{template "field-error" index $f.Errors "effort"}}
+    </div>
+    <div>
+      <label for="max_tokens">Max output tokens</label>
+      <input id="max_tokens" name="max_tokens" type="number" min="2048" max="128000" step="1" value="{{$f.Get "max_tokens"}}" required>
+      {{template "field-error" index $f.Errors "max_tokens"}}
+    </div>
+  </div>
+  <p class="hint">Max output includes thinking. <code>medium</code> effort suits most work; <code>high</code>/<code>xhigh</code> cost much more.</p>
+<div class="two-col">
+<div class="stack">
+  {{if $x.Builtin}}<div>
+    <label for="system_prompt">System prompt <span class="hint">(fixed)</span></label>
+    <textarea id="system_prompt" class="tall" readonly>{{$f.Get "system_prompt"}}</textarea>
+  </div>
+</div>
+<div class="stack">
+  {{else}}<div>
+    <label for="system_prompt">System prompt</label>
+    <textarea id="system_prompt" name="system_prompt" class="tall">{{$f.Get "system_prompt"}}</textarea>
+    <p class="hint">Extra requirements, appended to the built-in base prompt.</p>
+    {{template "field-error" index $f.Errors "system_prompt"}}
+  </div>
+</div>
+<div class="stack">
+  <fieldset>
+    <legend>Base prompt modules</legend>
+    <input type="hidden" name="modules_form" value="1">
+    {{range $x.Modules}}<label class="checkbox"><input type="checkbox" name="module_{{.Key}}" {{if eq ($f.Get (printf "module_%s" .Key)) "on"}}checked{{end}}>
+      <span><strong>{{.Name}}</strong>: {{.Description}}</span></label>
+    {{end}}<p class="hint">Fewer modules make a shorter, cheaper prompt.</p>
+    {{template "field-error" index $f.Errors "modules"}}
+  </fieldset>
+  <label class="checkbox"><input type="checkbox" name="skip_base_prompt" {{if eq ($f.Get "skip_base_prompt") "on"}}checked{{end}}>
+    <span>Ignore the base prompt <span class="hint">(project context and tool instructions are still added)</span></span></label>
+  {{end}}
+  <label class="checkbox"><input type="checkbox" name="chat_enabled" {{if eq ($f.Get "chat_enabled") "on"}}checked{{end}}>
+    <span>Available in <a href="/chat">Chat</a> with its own model and prompt</span></label>
+</div>
+</div>
+  <div class="actions">
+    <button type="submit">Save agent</button>
+    <a class="button secondary" href="/agents">Cancel</a>
+  </div>
+</form>
+{{end}}

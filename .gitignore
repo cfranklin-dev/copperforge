@@ -1,0 +1,163 @@
+# Anything that could hold a secret, user data or machine-specific files stays out of git.
+# Check a path with: git check-ignore -v <path>
+
+# ---- Secrets and local configuration ----
+# API tokens, and the environment file with the admin password and API key.
+/agentflow_token
+/docker/.env
+/secrets/
+.env
+.env.*
+!.env.example
+*.env
+compose.override.y*ml
+docker-compose.override.y*ml
+.netrc
+.npmrc
+.pypirc
+.git-credentials
+credentials.json
+*credentials*.json
+*_token
+*.token
+*.secret
+*.age
+*.enc
+*.gpg
+*.asc
+# Docker's public apt signing key, built into the node agent.
+!/app/internal/nodeagent/docker.asc
+*.kdbx
+
+# ---- Keys and certificates ----
+*.pem
+*.key
+*.crt
+*.cer
+*.csr
+*.der
+*.p12
+*.pfx
+*.p7b
+*.jks
+*.keystore
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+*.ppk
+*.ovpn
+
+# ---- Copperforge data, exports and local tools ----
+/data/
+/backups/
+/uploads/
+/repos/
+/restore-*/
+# Instance exports (scripts/manage.py), volume backups (docker/reset.sh --backup), diagnostics.
+copperforge-*.tar.gz*
+agentflow-backup-*
+copperforge-install.txt
+.copperforge-install-answers
+# Notes of local development tools.
+/.design-review/
+
+# ---- Databases, dumps and logs ----
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+*.sqlite3-*
+*.sql
+!/app/internal/db/migrations/*.sql
+*.dump
+*.log
+*.log.*
+*.pid
+*.sock
+
+# ---- Archives and copies ----
+*.tar
+*.tar.*
+*.tgz
+*.zip
+*.7z
+*.rar
+*.gz
+*.xz
+*.zst
+*.bak
+*.backup
+*.old
+*.orig
+*.rej
+*.tmp
+
+# ---- Go and Python build output ----
+/dist/
+/app/bin/
+/app/copperforge
+/app/coppersmith
+/copperforge
+/coppersmith
+*.exe
+*.test
+*.out
+*.prof
+/go.work
+/go.work.sum
+__pycache__/
+*.py[cod]
+.venv*/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.cache/
+
+# ---- Tools ----
+.terraform/
+*.tfstate*
+.vagrant/
+
+# ---- Editors and operating systems ----
+.idea/
+.vscode/
+*.code-workspace
+*.sublime-*
+*.swp
+*.swo
+*~
+\#*\#
+.DS_Store
+._*
+__MACOSX/
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+.directory
+.Trash-*
+.nfs*
+
+# ---- Personal settings of AI tools ----
+.claude/settings.local.json
+.claude/worktrees/
+
+# ---- AI tools (this is the public branch: their files are never published) ----
+AGENTS*.md
+CLAUDE*.md
+GEMINI.md
+SKILL.md
+.agents/
+.claude/
+.opencode/
+.codex/
+.gemini/
+.cursor/
+.cursorrules
+.windsurf/
+.windsurfrules
+.aider*
+.mcp.json
+copilot-instructions.md

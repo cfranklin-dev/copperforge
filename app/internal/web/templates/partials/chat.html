@@ -1,0 +1,20 @@
+{{/* One chat message on the chat page (issue #25). */}}
+{{define "chat-message"}}
+{{$m := .}}
+{{if eq $m.Role "user"}}
+<div class="chat-msg user" id="msg-{{$m.ID}}"><div class="chat-text">{{$m.Content}}</div></div>
+{{else if $m.Streaming}}
+<div class="chat-msg assistant" id="msg-{{$m.ID}}" hx-ext="sse" sse-connect="/chat/messages/{{$m.ID}}/events" sse-close="done">
+  <div class="chat-meta small muted">{{with $m.Agent}}{{.}} · {{end}}{{$m.Model}} · writing…</div>
+  <div sse-swap="snap" hx-target="#msg-out-{{$m.ID}}" hx-swap="innerHTML" hidden></div>
+  <div class="chat-text" id="msg-out-{{$m.ID}}" sse-swap="delta" hx-target="this" hx-swap="beforeend">{{$m.Content}}</div>
+  <div hx-get="/chat/messages/{{$m.ID}}" hx-trigger="sse:done" hx-target="#msg-{{$m.ID}}" hx-swap="outerHTML" hidden></div>
+</div>
+{{else}}
+<div class="chat-msg assistant{{if eq $m.Status "failed"}} failed{{end}}" id="msg-{{$m.ID}}">
+  <div class="chat-meta small muted">{{with $m.Agent}}{{.}} · {{end}}{{$m.Model}}{{if $m.OutputTokens}} · {{template "token-usage" $m}}{{end}}</div>
+  {{if $m.Content}}<div class="chat-text">{{$m.Content}}</div>{{end}}
+  {{with $m.Error}}<div class="alert error small">{{.}}</div>{{end}}
+</div>
+{{end}}
+{{end}}

@@ -1,0 +1,42 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{$t := .Data.Ticket}}
+<div class="page-head">
+  <h1>#{{$t.ID}} {{$t.Title}}</h1>
+  <div class="actions">
+    <a class="button secondary" href="/projects/{{$t.ProjectID}}/tickets">Project tickets</a>
+    <form method="post" action="/tickets/{{$t.ID}}/delete" hx-confirm="Delete ticket #{{$t.ID}} and its comments?">
+      <button class="danger" type="submit">Delete</button>
+    </form>
+  </div>
+</div>
+<div class="card stack">
+<form class="row" method="post" action="/tickets/{{$t.ID}}" aria-label="Triage">
+  <label>Status
+    <select name="status">{{range .Data.Statuses}}<option value="{{.}}" {{if eq . $t.Status}}selected{{end}}>{{statusLabel .}}</option>{{end}}</select>
+  </label>
+  <label>Priority
+    <select name="priority">{{range .Data.Priorities}}<option value="{{.}}" {{if eq . $t.Priority}}selected{{end}}>{{.}}</option>{{end}}</select>
+  </label>
+  <label>Type
+    <select name="type">{{range .Data.Types}}<option value="{{.}}" {{if eq . $t.Type}}selected{{end}}>{{.}}</option>{{end}}</select>
+  </label>
+  <button type="submit" class="small">Save</button>
+</form>
+{{if or $t.ForgeIssue $t.ForgeError .Data.CanMirror}}
+<div class="row small">
+  <strong>Forgejo</strong>
+  {{if $t.ForgeIssue}}<span>Mirrored to <a href="{{$t.ForgeURL}}" rel="noopener noreferrer" target="_blank">{{$t.ForgeRepo}}#{{$t.ForgeIssue}}</a></span>{{end}}
+  {{with $t.ForgeError}}<span class="field-error">Last sync failed: {{.}}</span>{{end}}
+  {{if .Data.CanMirror}}
+  <form class="push" method="post" action="/tickets/{{$t.ID}}/mirror"><button type="submit" class="secondary small">Create issue on Forgejo</button></form>{{end}}
+</div>
+{{end}}
+</div>
+{{template "ticket-scope" (dict "Ticket" $t "Scope" .Data.Scope "Change" .Data.ScopeChange "Admin" true "Form" .Data.DeclineForm "CSRF" .CSRF)}}
+{{template "ticket-questions" (dict "Ticket" $t "Questions" .Data.Questions "Form" .Data.AnswerForm "CanAnswer" false "Admin" true "CSRF" .CSRF "Action" "")}}
+{{template "ticket-confirm" (dict "Ticket" $t "Due" .Data.CloseDue "Admin" true "Form" .Data.ConfirmForm "CSRF" .CSRF "Action" "")}}
+{{template "ticket-work" (dict "Data" .Data.Work)}}
+{{template "ticket-change" (dict "Change" .Data.Change "Admin" true)}}
+{{template "ticket-body" (dict "Ticket" $t "Comments" .Data.Comments "Form" .Data.Form "CSRF" .CSRF "Action" (printf "/tickets/%d/comments" $t.ID) "Images" .Data.Images "ImageBase" (printf "/tickets/%d/images/" $t.ID))}}
+{{end}}

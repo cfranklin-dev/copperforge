@@ -1,0 +1,31 @@
+{{define "title"}}Users{{end}}
+{{define "content"}}
+<div class="page-head">
+  <h1>Users</h1>
+  <div class="actions"><a class="button" href="/users/new">New user</a></div>
+</div>
+<p class="muted small">Portal users only see the ticket portal for their projects; administrators have full access.</p>
+{{if .Data.Users}}
+<div class="table-wrap">
+<table class="compact">
+  <thead><tr><th>User name</th><th>Display name</th><th>Role</th><th>Projects</th><th>Created</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data.Users}}
+  <tr>
+    <td><a href="/users/{{.ID}}/edit">{{.Username}}</a></td>
+    <td>{{.DisplayName}}</td>
+    <td>{{if .Admin}}Administrator{{else}}Portal user{{end}}</td>
+    <td>{{range $i, $pid := .ProjectIDs}}{{if $i}}, {{end}}{{index $.Data.Projects $pid}}{{else}}<span class="muted">none</span>{{end}}</td>
+    <td>{{template "time" .CreatedAt}}</td>
+    <td class="num"><form method="post" action="/users/{{.ID}}/delete" hx-confirm="Delete user &quot;{{.Username}}&quot;? Their tickets are kept.">
+      <button class="danger small" type="submit">Delete</button>
+    </form></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+{{template "empty-card" (dict "Text" "No users yet." "Href" "/users/new" "Label" "Create a user")}}
+{{end}}
+{{end}}

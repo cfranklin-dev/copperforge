@@ -1,0 +1,36 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{$d := .Data}}{{$f := $d.Form}}{{$run := $d.Run}}{{$st := $d.Step}}
+<div class="page-head">
+  <div>
+    <h1>Rerun from step {{$st.Position}}. {{$st.Name}}</h1>
+    <div class="muted small">Run <a href="/runs/{{$run.ID}}">#{{$run.ID}}</a> · <a href="/workflows/{{$run.WorkflowID}}">{{$run.WorkflowName}}</a> · {{$run.ProjectName}}</div>
+  </div>
+</div>
+{{with $d.Problem}}<div class="alert error">This run cannot be rerun from here: {{.}}.</div>{{else}}
+<form class="card stack" method="post" action="/runs/{{$run.ID}}/steps/{{$st.ID}}/rerun">
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <p class="small muted">A new run from this step with run #{{$run.ID}}'s input and settings.{{if $d.Earlier}} Copied: {{range $i, $e := $d.Earlier}}{{if $i}}, {{end}}{{$e.Name}}{{end}} (results and repository changes).{{end}}</p>
+  {{if not $st.NoModel}}
+  <fieldset class="stack">
+    <legend>Prompt for {{$st.Name}}</legend>
+    <label class="checkbox"><input type="radio" name="mode" value="edited" {{if eq ($f.Get "mode") "edited"}}checked{{end}}> Send this prompt (edit it below)</label>
+    <label class="checkbox"><input type="radio" name="mode" value="template" {{if eq ($f.Get "mode") "template"}}checked{{end}}> Render the step's template again with the variables below</label>
+    <textarea name="prompt" class="tall mono" aria-label="Prompt">{{$f.Get "prompt"}}</textarea>
+    {{template "field-error" index $f.Errors "prompt"}}
+  </fieldset>
+  {{end}}
+  {{if $d.Vars}}
+  <fieldset class="stack">
+    <legend>Variables <span class="hint">— used by this step's template and the steps after it</span></legend>
+    {{template "var-inputs" (dict "Vars" $d.Vars "Prefix" "rr-var" "Form" $f)}}
+    {{template "field-error" index $f.Errors "vars"}}
+  </fieldset>
+  {{end}}
+  <div class="actions">
+    <button type="submit">Start rerun</button>
+    <a class="button secondary" href="/runs/{{$run.ID}}">Cancel</a>
+  </div>
+</form>
+{{end}}
+{{end}}

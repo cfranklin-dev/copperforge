@@ -1,0 +1,37 @@
+{{define "title"}}Projects{{end}}
+{{define "content"}}
+<div class="page-head">
+  <h1>Projects</h1>
+  <div class="actions">
+    {{if .Data.Forgejo}}<a class="button secondary" href="/forgejo/repos">Import from Forgejo</a>{{end}}
+    <a class="button secondary" href="/projects/import">Import repository</a>
+    <div class="split">
+      <a class="button" href="/projects/new">New</a>
+      <details class="split-more" _="on click from elsewhere remove @open from me">
+        <summary class="button" aria-label="More ways to create a project"></summary>
+        <div class="split-menu"><a href="/projects/new/basic">New (basic)</a></div>
+      </details>
+    </div>
+  </div>
+</div>
+{{if .Data.Projects}}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Name</th><th>Repository</th><th>Branch</th><th class="num">Workflows</th></tr></thead>
+  <tbody>
+  {{range .Data.Projects}}
+  <tr>
+    <td><a href="/projects/{{.ID}}">{{.Name}}</a>{{with .Description}}<div class="muted small">{{truncate 120 .}}</div>{{end}}</td>
+    <td class="small">{{with .RepoURL}}<code>{{.}}</code>{{else}}<span class="muted">—</span>{{end}}</td>
+    <td><code>{{.DefaultBranch}}</code></td>
+    <td class="num">{{.WorkflowCount}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+{{template "empty-card" (dict "Text" "No projects yet. A project describes the software your agents work on; its context is included in every prompt."
+  "Href" "/projects/new" "Label" "Create the first project" "Href2" "/projects/import" "Label2" "Import an existing repository")}}
+{{end}}
+{{end}}

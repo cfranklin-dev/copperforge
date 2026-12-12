@@ -1,0 +1,368 @@
+{{define "title"}}Settings{{end}}
+{{define "content"}}
+<div class="page-head"><h1>Settings</h1></div>
+{{with .Data.Error}}<div class="alert error" role="alert">{{.}}</div>{{end}}
+
+{{- /* The smaller cards flow into as many columns as fit (issue #138);
+     updates and export/import follow at full width. */}}
+<div class="card-columns">
+<section class="card stack">
+  <div class="card-head">
+    <h2>Anthropic API</h2>
+    {{if eq .Data.KeySource "env"}}<span class="badge s-succeeded" title="ANTHROPIC_API_KEY is set; it overrides any stored key">key from environment</span>
+    {{else if eq .Data.KeySource "stored"}}<span class="badge s-succeeded">key stored in database</span>
+    {{else}}<span class="badge s-failed">no key</span>{{end}}
+  </div>
+  <div class="row">
+    <button type="button" class="secondary small" hx-post="/settings/test" hx-target="#conn-test" hx-swap="innerHTML" hx-indicator="#conn-spin">Test connection &amp; refresh models</button>
+    <span id="conn-spin" class="htmx-indicator muted small">Contacting the API…</span>
+  </div>
+  <div id="conn-test" aria-live="polite"></div>
+<form class="stack" method="post" action="/settings">
+  <div>
+    <label for="api_key">New API key <span class="hint">(blank keeps the current one; never shown again)</span></label>
+    <input id="api_key" name="api_key" type="password" autocomplete="off" placeholder="sk-ant-…">
+  </div>
+  {{if eq .Data.KeySource "stored"}}
+  <label class="checkbox"><input type="checkbox" name="clear_api_key"> Remove the stored API key</label>
+  {{end}}
+  <div>
+    <label for="default_model">Default model for new agents</label>
+    <select id="default_model" name="default_model">
+      {{range .Data.Models}}<option value="{{.ID}}" {{if eq .ID $.Data.DefaultModel}}selected{{end}}>{{.DisplayName}} ({{.ID}})</option>{{end}}
+    </select>
+  </div>
+  <label class="checkbox"><input type="checkbox" name="fallbacks" {{if .Data.Fallbacks}}checked{{end}}>
+    <span>Server-side refusal fallbacks <span class="hint">(a declined request is re-served on a fallback model)</span></span></label>
+  <div class="actions"><button type="submit">Save settings</button></div>
+</form>
+</section>
+
+{{$b := .Data.Balance}}
+<form class="card stack" method="post" action="/settings/balance" id="balance">
+  <div class="card-head">
+    <h2>API balance</h2>
+    {{if $b.Set}}<span class="badge {{if $b.Low}}s-failed{{else}}s-succeeded{{end}}">{{$b.Label}} left (estimate)</span>{{else}}<span class="badge s-canceled">off</span>{{end}}
+  </div>
+  {{with .Data.BalanceError}}<div class="alert error" role="alert">{{.}}</div>{{end}}
+  <p class="small muted">Enter the Console balance; the top bar shows it minus Copperforge's own spend at list price. Other keys' spend is not seen.</p>
+  {{if $b.Set}}
+  <p class="small">Started at <strong>{{money $b.Start}}</strong> on {{$b.Since.Format "2 Jan 2006 15:04 MST"}} · estimated spend since then <strong>{{money $b.Spent}}</strong>.</p>
+  {{with $b.Unpriced}}<p class="small muted">Not counted (no known price): {{range $i, $m := .}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}.</p>{{end}}
+  {{end}}
+  <div>
+    <label for="credit_balance">Current credit balance in US dollars <span class="hint">(leave blank to turn tracking off)</span></label>
+    <input id="credit_balance" name="credit_balance" inputmode="decimal" autocomplete="off" placeholder="25.00">
+  </div>
+  <div class="actions"><button type="submit">Save balance</button></div>
+</form>
+
+<form class="card stack" method="post" action="/settings/deployments" id="deployments">
+  <div class="card-head">
+    <h2>Deployments</h2>
+    {{if .Data.Deployments}}<span class="badge s-succeeded">on</span>{{else}}<span class="badge s-canceled">off</span>{{end}}
+  </div>
+  <p class="small muted">Deploy dev and prod branches to <a href="/nodes">nodes</a>; each project also opts in. Prod deploys are security-reviewed by Claude Fable (billed to the API key).</p>
+  <label class="checkbox"><input type="checkbox" name="enabled" {{if .Data.Deployments}}checked{{end}}> Allow deployments on this instance</label>
+  <div class="actions"><button type="submit">Save</button></div>
+</form>
+
+<form class="card stack" method="post" action="/settings/nodes" id="nodes">
+  <div class="card-head"><h2>Nodes</h2></div>
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <p class="small muted">How <a href="/nodes">nodes</a> reach Copperforge. Blank uses <code>{{.Data.NodeDerived}}</code>. The proxy must pass WebSockets on <code>/agent/connect</code>.</p>
+  <div>
+    <label for="node_url">Node connection URL <span class="hint">(optional)</span></label>
+    <input id="node_url" name="node_url" type="url" value="{{.Data.NodeURL}}" placeholder="https://copperforge.example.com" maxlength="300" spellcheck="false">
+  </div>
+  <div class="actions"><button type="submit">Save</button></div>
+</form>
+
+{{$cf := .Data.Cloudflare}}
+<form class="card stack" method="post" action="/settings/cloudflare" id="cloudflare">
+  <div class="card-head">
+    <h2>Cloudflare</h2>
+    {{if $cf.TokenSet}}<span class="badge s-succeeded">configured</span>{{else}}<span class="badge s-canceled">off</span>{{end}}
+  </div>
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <p class="small muted">Node tunnels at your hostnames. Token scopes: <strong>Account · Cloudflare Tunnel · Edit</strong>, <strong>Zone · DNS · Edit</strong>, <strong>Zone · Zone · Read</strong>.</p>
+  <div class="form-grid">
+    <div>
+      <label for="cf_account">Account ID</label>
+      <input id="cf_account" name="cf_account" type="text" value="{{$cf.AccountID}}" maxlength="32" spellcheck="false" class="mono">
+    </div>
+    <div>
+      <label for="cf_token">API token <span class="hint">({{if $cf.TokenSet}}saved; leave blank to keep{{else}}not set{{end}})</span></label>
+      <input id="cf_token" name="cf_token" type="password" autocomplete="off" maxlength="200">
+    </div>
+  </div>
+  {{if $cf.TokenSet}}<label class="checkbox"><input type="checkbox" name="cf_clear">
+    <span>Remove the token{{if $cf.Tunnels}} (the node tunnels keep running, but they can't be checked or changed until a token is saved again){{end}}</span></label>{{end}}
+  <div class="actions">
+    <button type="submit">Save Cloudflare settings</button>
+    {{if $cf.TokenSet}}<button type="button" class="secondary" hx-post="/settings/cloudflare/test" hx-target="#cloudflare-test" hx-swap="innerHTML">Test token</button>{{end}}
+  </div>
+  <div id="cloudflare-test" aria-live="polite"></div>
+</form>
+
+{{template "notify-settings" (dict "Data" .Data.Notify)}}
+
+{{template "settings-mcp" (dict "Data" .Data.MCP)}}
+
+<section class="card stack" id="theme">
+  <div class="card-head"><h2>Theme</h2></div>
+  <p class="small muted">The colours you see Copperforge in. Everyone picks their own; portal users find it under <em>Theme</em>.</p>
+  {{template "theme-picker" (dict "P" .Data.Theme "CSRF" $.CSRF)}}
+  <details>
+    <summary>Import and export</summary>
+    <div class="stack">
+      <p class="small muted">Export a theme, change its name and colours, and import it. Everyone can then pick it; a file with the name of an imported theme replaces that theme.</p>
+      <div class="table-wrap"><table class="compact"><tbody>
+        {{range .Data.Theme.Options}}{{if .Key}}<tr><td>{{.Name}}{{if not .Custom}} <span class="muted small">built-in</span>{{end}}</td>
+          <td class="num"><div class="actions">
+            <a class="button secondary small" href="/settings/themes/{{.Key}}/export" hx-boost="false">Export</a>
+            {{if .Custom}}<button type="button" class="danger small" hx-post="/settings/themes/{{.Key}}/delete" hx-swap="none" hx-confirm="Delete the theme {{.Name}}? People who use it get Copperforge's own colours.">Delete</button>{{end}}
+          </div></td></tr>{{end}}{{end}}
+      </tbody></table></div>
+      <form class="stack" method="post" action="/settings/themes" enctype="multipart/form-data" hx-boost="false">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <div>
+          <label for="theme_file">Theme file <span class="hint">(.json)</span></label>
+          <input id="theme_file" name="file" type="file" accept=".json,application/json" required>
+        </div>
+        <div class="actions"><button type="submit" class="secondary">Import theme</button></div>
+      </form>
+    </div>
+  </details>
+</section>
+
+{{$f := .Data.Forgejo}}
+<form class="card stack" method="post" action="/settings/forgejo" id="forgejo">
+  <div class="card-head">
+    <h2>Forgejo integration</h2>
+    {{if and $f.URL $f.TokenSet}}<span class="badge s-succeeded">configured</span>{{else}}<span class="badge s-canceled">off</span>{{end}}
+  </div>
+  {{with .Data.ForgejoError}}<div class="alert error" role="alert">{{.}}</div>{{end}}
+  <p class="small muted"><a href="/forgejo/repos">Import repositories</a>, register webhooks and mirror tickets; projects on this instance without their own token use this one.
+    Scopes: <code>read:user</code>, <code>write:repository</code>, <code>write:issue</code> (mirroring).</p>
+  <div class="form-grid">
+    <div>
+      <label for="forgejo_url">Instance address</label>
+      <input id="forgejo_url" name="forgejo_url" type="url" value="{{$f.URL}}" placeholder="https://git.example.com" maxlength="300" spellcheck="false">
+    </div>
+    <div>
+      <label for="forgejo_token">Access token <span class="hint">({{if $f.TokenSet}}saved; leave blank to keep{{else}}not set{{end}})</span></label>
+      <input id="forgejo_token" name="forgejo_token" type="password" autocomplete="off" maxlength="500">
+    </div>
+  </div>
+  <label class="checkbox"><input type="checkbox" name="forgejo_mirror" {{if $f.MirrorTickets}}checked{{end}}>
+    Mirror portal tickets as repository issues</label>
+  {{if or $f.URL $f.TokenSet}}<label class="checkbox"><input type="checkbox" name="forgejo_clear"> Remove the Forgejo integration (address, token and mirroring)</label>{{end}}
+  <div class="actions">
+    <button type="submit">Save Forgejo settings</button>
+    {{if and $f.URL $f.TokenSet}}<button type="button" class="secondary" hx-post="/settings/forgejo/test" hx-target="#forgejo-test" hx-swap="innerHTML">Test connection</button>{{end}}
+  </div>
+  <div id="forgejo-test" aria-live="polite"></div>
+</form>
+
+{{template "update-card" (dict "Data" .Data.Update)}}
+</div>
+
+<section class="card stack" id="backup">
+  <div class="card-head">
+    <h2>Export and import</h2>
+    {{if .Data.Backup.Pending}}<span class="badge s-awaiting_approval">import waiting for restart</span>{{end}}
+  </div>
+  <p class="small muted">The whole instance (database with every secret, and all project repositories) encrypted with your passphrase; <code>docker/.env</code> is not included.</p>
+  {{if .Data.Backup.Pending}}
+  <form class="row" method="post" action="/settings/backup/cancel">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <span class="small">A checked import replaces all data the next time Copperforge starts.</span>
+    <button type="submit" class="secondary small">Cancel the import</button>
+  </form>
+  {{end}}
+  <div class="two-col">
+  <form class="stack" method="post" action="/settings/backup/export" hx-boost="false">
+    <h3>Export</h3>
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    {{with .Data.Backup.Error}}<div class="alert error small" role="alert">{{.}}</div>{{end}}
+    <div class="form-grid">
+      <div>
+        <label for="backup_pass">Passphrase <span class="hint">(at least 12 characters)</span></label>
+        <input id="backup_pass" name="passphrase" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required>
+      </div>
+      <div>
+        <label for="backup_pass2">Passphrase again</label>
+        <input id="backup_pass2" name="passphrase2" type="password" autocomplete="new-password" minlength="12" maxlength="1024" required>
+      </div>
+    </div>
+    <div class="actions"><button type="submit">Download export</button></div>
+  </form>
+  <form class="stack" hx-post="/settings/backup/import" hx-confirm="Replace all data on this instance with this export and restart Copperforge?" hx-encoding="multipart/form-data" hx-target="#backup-result" hx-swap="innerHTML"
+    hx-disabled-elt="find button" hx-indicator="find .htmx-indicator">
+    <h3>Import</h3>
+    <p class="small muted">Replaces <strong>all</strong> data and restarts; the old data is kept in <code>restore-previous</code>. Everyone signs in again.</p>
+    {{/* Field order matters: the server streams the file, so the passphrase and confirm come first. */}}
+    <div>
+      <label for="backup_import_pass">Passphrase</label>
+      <input id="backup_import_pass" name="passphrase" type="password" autocomplete="off" maxlength="1024" required>
+    </div>
+    <label class="checkbox"><input type="checkbox" name="confirm" value="yes" required> Replace all data on this instance</label>
+    <div>
+      <label for="backup_file">Export file <span class="hint">(.tar.gz.enc)</span></label>
+      <input id="backup_file" name="file" type="file" accept=".enc" required>
+    </div>
+    <div class="actions">
+      <button type="submit" class="danger">Import and restart</button>
+      <span class="small muted htmx-indicator">Uploading and checking…</span>
+    </div>
+    <div id="backup-result" aria-live="polite"></div>
+  </form>
+  </div>
+</section>
+<section class="card stack" id="diagnostics">
+  <div class="card-head">
+    <h2>Diagnostics</h2>
+    <form method="post" action="/settings/diagnostics" hx-boost="false" class="push">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <input type="hidden" name="confirm" value="yes">
+      <button type="submit" class="secondary small">Download diagnostics</button>
+    </form>
+  </div>
+  <p class="small muted">A <code>.tar.gz</code> to attach to a bug report: Copperforge's last log lines, recent events, runs and deployments, and each node's state, monitored logs and the troubleshooter's read-only checks, run through each connected node's agent as coppersmith (up to a minute or two with slow nodes). Stored secrets are replaced with <code>[secret]</code>, but application logs may still hold secrets your apps write: look through it before sharing.</p>
+</section>
+{{end}}
+
+{{/* Result of an instance import (issue #124). */}}
+{{define "backup-result"}}{{template "result-alert" .Data}}{{end}}
+
+{{define "notify-settings"}}{{$v := .Data}}
+<form class="card stack" id="notify-settings" hx-post="/settings/notifications" hx-target="#notify-settings" hx-swap="outerHTML">
+  <div class="card-head">
+    <h2>Run notifications</h2>
+    {{if $v.Kind}}<span class="badge s-succeeded">{{$v.Kind}}</span>{{else}}<span class="badge s-canceled">off</span>{{end}}
+  </div>
+  {{with $v.Message}}<div class="alert ok small">{{.}}</div>{{end}}
+  {{with $v.Error}}<div class="alert error small" role="alert">{{.}}</div>{{end}}
+  <p class="small muted">Run link and status only, never output or ticket text. Projects can override this on their Workflows tab.</p>
+  {{template "notify-fields" $v}}
+  <div>
+    <label for="notify_base_url">Link address <span class="hint">— Copperforge's public URL</span></label>
+    {{if $v.BaseEnv}}<p class="small"><code>{{$v.BaseURL}}</code> <span class="muted">(from AGENTFLOW_BASE_URL)</span></p>
+    {{else}}<input id="notify_base_url" name="base_url" type="url" value="{{$v.BaseURL}}" placeholder="https://copperforge.example.com" maxlength="300" spellcheck="false">
+    {{template "field-error" index $v.Errors "base_url"}}
+{{end}}
+  </div>
+  {{if $v.Kind}}<label class="checkbox"><input type="checkbox" name="clear"> Turn notifications off (removes the address and token)</label>{{end}}
+  <div class="actions">
+    <button type="submit">Save notifications</button>
+    {{if $v.Kind}}<button type="button" class="secondary" hx-post="/settings/notifications/test" hx-target="#notify-test" hx-swap="innerHTML">Send a test</button>{{end}}
+  </div>
+  <div id="notify-test" aria-live="polite"></div>
+</form>
+{{end}}
+
+{{/* The MCP server (issue #174): on/off and access tokens. A new token is
+     shown once, with the command that adds the server to Claude Code.
+     Data: mcpSettingsView. */}}
+{{define "settings-mcp"}}{{$v := .Data}}
+<section class="card stack" id="mcp">
+  <div class="card-head">
+    <h2>Claude Code (MCP server)</h2>
+    {{if $v.Enabled}}<span class="badge s-succeeded">on</span>{{else}}<span class="badge s-canceled">off</span>{{end}}
+    <form hx-post="/settings/mcp" hx-target="#mcp" hx-swap="outerHTML" class="push">
+      <input type="hidden" name="enabled" value="{{if $v.Enabled}}false{{else}}true{{end}}">
+      <button type="submit" class="secondary small">{{if $v.Enabled}}Turn off{{else}}Turn on{{end}}</button>
+    </form>
+  </div>
+  <p class="small muted">Lets Claude Code read every project's context, code, tickets and runs, start runs, commit to branches, merge, push, and deploy to dev and prod, at <code>{{$v.URL}}</code>. A token acts as the administrator who made it: keep it like a password.</p>
+  {{if $v.NewToken}}
+  <div class="alert ok small" role="status">Token created. Copy the command now: the token is not shown again.</div>
+  <div class="stack">
+    <div class="card-head"><strong class="small">Run this in a terminal</strong> <span class="push">{{template "copy-button" "#mcp-command"}}</span></div>
+    <pre id="mcp-command">{{$v.Command}}</pre>
+    {{if not $v.Enabled}}<p class="small muted">Turn the server on before using it.</p>{{end}}
+  </div>
+  {{end}}
+  {{if $v.Tokens}}
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Token</th><th>Administrator</th><th>Last used</th><th></th></tr></thead>
+    <tbody>{{range $v.Tokens}}<tr>
+      <td>{{.Name}}</td>
+      <td>{{if .UserID}}{{.Owner}}{{if not .OwnerAdmin}} <span class="muted small">(no longer an administrator: refused)</span>{{end}}{{else}}<span class="muted">built-in</span>{{end}}</td>
+      <td>{{if .LastUsedAt}}{{template "time" .LastUsedAt}}{{else}}<span class="muted">never</span>{{end}}</td>
+      <td class="num"><button type="button" class="danger small" hx-post="/settings/mcp/tokens/{{.ID}}/revoke" hx-target="#mcp" hx-swap="outerHTML" hx-confirm="Revoke the token {{.Name}}? Clients that use it lose access at once.">Revoke</button></td>
+    </tr>{{end}}</tbody>
+  </table></div>
+  {{end}}
+  <form class="stack" hx-post="/settings/mcp/tokens" hx-target="#mcp" hx-swap="outerHTML">
+    <div>
+      <label for="mcp_name">New token <span class="hint">— a name, such as the computer it is for</span></label>
+      <input id="mcp_name" name="name" type="text" maxlength="60" value="{{$v.Name}}" autocomplete="off" required>
+      {{template "field-error" $v.Error}}
+    </div>
+    <div class="actions"><button type="submit">Create token</button></div>
+  </form>
+</section>
+{{end}}
+
+{{/* Results of the Test buttons above. */}}
+{{define "notify-test"}}{{template "result-alert" .Data}}{{end}}
+{{define "forgejo-test"}}{{template "result-alert" .Data}}{{end}}
+{{define "cloudflare-test"}}{{template "result-alert" .Data}}{{end}}
+{{define "conn-test"}}<div class="alert {{if .Data.OK}}ok{{else}}error{{end}}">{{.Data.Message}}{{if .Data.OK}} {{.Data.Count}} models available; model lists updated.{{end}}</div>{{end}}
+
+{{/* Copperforge updates (issue #129): the host updater's state, polled
+     while it works. Commit subjects, file names and the log come from the
+     host: always escaped. */}}
+{{define "update-card"}}{{$v := .Data}}{{$u := $v.State}}
+<section class="card stack" id="updates" {{if $u.Pending}}hx-get="/settings/update" hx-trigger="every 2s" hx-target="#updates" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap"{{end}}>
+  <div class="card-head">
+    <h2>Copperforge updates</h2>
+    {{if not $v.Configured}}<span class="badge s-canceled">not set up</span>
+    {{else if $v.Running}}<span class="badge s-succeeded">updater connected</span>
+    {{else}}<span class="badge s-failed">updater not running</span>{{end}}
+  </div>
+  {{with $v.Message}}<div class="alert warn small" role="alert">{{.}}</div>{{end}}
+  {{if not $v.Configured}}
+  <p class="small muted">Set <code>AGENTFLOW_UPDATER_TOKEN</code> in <code>docker/.env</code> and start <code>docker/updater.py</code> on the host (deployment docs, <em>Updating Copperforge</em>).</p>
+  {{else}}
+  <p class="small muted">Checks the host checkout for upstream commits; updating rebuilds and restarts (a few minutes; runs resume).</p>
+  {{if not $v.Running}}<div class="alert warn small">The updater on the host has not checked in for a while. Start it (<code>systemctl --user start copperforge-updater</code>) before checking.</div>{{end}}
+  {{if or (eq $u.Status "check") (eq $u.Status "checking")}}<p class="small">Checking for updates…</p>
+  {{else if eq $u.Status "checked"}}
+    {{if $u.Commits}}
+    <p class="small"><strong>{{len $u.Commits}} new commit(s)</strong> on <code>{{$u.Branch}}</code>: <code>{{$u.Short $u.Head}}</code> → <code>{{$u.Short $u.Remote}}</code></p>
+    <ul class="small">{{range $u.Commits}}<li><code>{{$u.Short .Hash}}</code> {{.Subject}}</li>{{end}}</ul>
+    {{with $u.Dirty}}<div class="alert warn small">The checkout has local changes to {{range $i, $f := .}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}. They are kept;
+      the update fails if a new commit changes the same file.</div>{{end}}
+    <form hx-post="/settings/update/apply" hx-target="#updates" hx-swap="outerHTML"
+      hx-confirm="Update Copperforge to {{$u.Short $u.Remote}}? It rebuilds the image and restarts; Copperforge is unavailable for a few minutes.">
+      <input type="hidden" name="target" value="{{$u.Remote}}">
+      <input type="hidden" name="confirm" value="yes">
+      <div class="actions"><button type="submit">Update and restart</button></div>
+    </form>
+    {{else if $u.Rebuild}}
+    <div class="alert warn small">No new commits, but the checkout (<code>{{$u.Short $u.Head}}</code>) is not what the last update built and started
+      (<code>{{$u.Short $u.Built}}</code>): a rebuild failed, or the checkout was updated by hand.</div>
+    <form hx-post="/settings/update/apply" hx-target="#updates" hx-swap="outerHTML"
+      hx-confirm="Rebuild Copperforge from {{$u.Short $u.Head}} and restart? Copperforge is unavailable for a few minutes.">
+      <input type="hidden" name="target" value="{{$u.Head}}">
+      <input type="hidden" name="confirm" value="yes">
+      <div class="actions"><button type="submit">Rebuild and restart</button></div>
+    </form>
+    {{else}}<div class="alert ok small">Copperforge is up to date: <code>{{$u.Branch}}</code> at <code>{{$u.Short $u.Head}}</code>.</div>{{end}}
+  {{else if or (eq $u.Status "update") (eq $u.Status "updating")}}
+    <p class="small">Updating to <code>{{$u.Short $u.Target}}</code>… Copperforge restarts when the new image is built; this card reconnects by itself.</p>
+    {{with $u.Log}}<pre class="log-view">{{.}}</pre>{{end}}
+  {{else if eq $u.Status "done"}}
+    <div class="alert ok small">Updated to <code>{{$u.Short $u.Head}}</code>.</div>
+    {{with $u.Log}}<details><summary class="small">Update log</summary><pre class="log-view">{{.}}</pre></details>{{end}}
+  {{else if eq $u.Status "failed"}}
+    <div class="alert error small" role="alert">{{$u.Error}}</div>
+    {{with $u.Log}}<details open><summary class="small">Log</summary><pre class="log-view">{{.}}</pre></details>{{end}}
+  {{end}}
+  {{if not $u.Pending}}<div class="actions"><button type="button" class="secondary" hx-post="/settings/update/check" hx-target="#updates" hx-swap="outerHTML">Update Copperforge</button></div>{{end}}
+  {{end}}
+</section>
+{{end}}

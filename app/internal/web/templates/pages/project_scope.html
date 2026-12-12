@@ -1,0 +1,66 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{/* A change to a project's scope after an approved ticket (issue #176). Data: scopeChangeView. The draft is
+     model output: escaped, and used only once an administrator accepts it. */}}
+{{$v := .Data}}{{$p := $v.Project}}{{$c := $v.Change}}{{$f := $v.Form}}{{$url := printf "/projects/%d/scope/%d" $p.ID $c.ID}}
+<div class="page-head">
+  <div><h1>Scope change</h1>
+    <div class="muted small"><a href="/projects/{{$p.ID}}">{{$p.Name}}</a>{{if $c.TicketID}} · <a href="/tickets/{{$c.TicketID}}">Ticket #{{$c.TicketID}}</a> {{$c.TicketTitle}}{{end}}</div>
+  </div>
+</div>
+<div id="scope-main" class="stack"{{if eq $c.Status "drafting"}} hx-get="{{$url}}" hx-trigger="every 3s"
+  hx-select="#scope-main" hx-target="this" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap"{{end}}>
+{{if eq $c.Status "drafting"}}
+<section class="card stack">
+  <div class="card-head"><h2>Drafting</h2> <span class="badge s-running">working</span></div>
+  <p class="small muted">{{$v.Model}} is drafting the change to the project context. This page updates by itself.</p>
+</section>
+{{else if eq $c.Status "pending"}}
+{{with $c.Error}}<div class="alert error small">{{.}} <span>Write the change yourself, or have it drafted again.</span></div>{{end}}
+{{with $v.Missed}}<div class="alert warn small">The project context changed since the draft: {{.}} drafted edit{{if ne . 1}}s{{end}} no longer match{{if eq . 1}}es{{end}} and {{if eq . 1}}is{{else}}are{{end}} left out below.</div>{{end}}
+<form class="card stack" method="post" action="{{$url}}/accept">
+  <div class="card-head"><h2>Review the change</h2></div>
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <input type="hidden" name="base" value="{{$v.Base}}">
+  <p class="small muted">The project context goes with every model call for this project. Nothing changes until you accept.</p>
+  <div>
+    <label for="sc-note">Decision <span class="hint">— listed in the context under “Approved scope changes”, also after Claude rewrites the context</span></label>
+    <textarea id="sc-note" name="note" maxlength="{{$v.MaxNote}}" required>{{$f.Get "note"}}</textarea>
+    {{template "field-error" index $f.Errors "note"}}
+  </div>
+  {{if $c.Edits}}
+  <details open><summary>Drafted edits ({{len $c.Edits}})</summary>
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Now</th><th>Becomes</th></tr></thead>
+    <tbody>{{range $c.Edits}}<tr><td class="prewrap">{{.Old}}</td><td class="prewrap">{{with .New}}{{.}}{{else}}<span class="muted">(removed)</span>{{end}}</td></tr>{{end}}</tbody>
+  </table></div>
+  </details>
+  {{end}}
+  <div>
+    <label for="sc-context">Project context <span class="hint">— with the drafted edits applied, without the list of approved changes</span></label>
+    <textarea id="sc-context" name="context" class="tall" maxlength="{{$v.MaxLength}}">{{$f.Get "context"}}</textarea>
+    {{template "field-error" index $f.Errors "context"}}
+  </div>
+  <div class="actions"><button type="submit">Accept</button></div>
+</form>
+<div class="actions">
+  {{if $c.TicketID}}<form method="post" action="{{$url}}/redraft" hx-confirm="Have {{$v.Model}} draft this change again? This may require API usage credits.">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button type="submit" class="secondary small">Draft again</button></form>{{end}}
+  <form method="post" action="{{$url}}/reject" hx-confirm="Reject this change? The project context stays as it is; the ticket's work is not affected.">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button type="submit" class="secondary small">Reject</button></form>
+</div>
+{{else}}
+<section class="card stack">
+  <div class="card-head"><h2>Decision</h2> <span class="badge {{if eq $c.Status "accepted"}}s-succeeded{{else}}s-canceled{{end}}">{{$c.Status}}</span></div>
+  {{with $c.Note}}<p>{{.}}</p>{{end}}
+  {{with $c.DecidedAt}}<p class="small muted">Decided {{template "time" .}}.</p>{{end}}
+  {{if eq $c.Status "accepted"}}
+  <form method="post" action="{{$url}}/remove" hx-confirm="Remove this decision from the project context? Other edits made to the text stay.">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="actions"><button type="submit" class="danger small">Remove from the context</button></div>
+  </form>
+  {{end}}
+</section>
+{{end}}
+</div>
+{{end}}

@@ -1,0 +1,190 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{/* The import wizard (issue #170). Data: importView. One section per phase; while Claude analyzes or the
+     Import run works, #import-main polls the page and swaps itself. */}}
+{{$v := .Data}}{{$p := $v.Project}}{{$i := $v.Import}}{{$f := $v.Form}}
+<div class="page-head">
+  <div><h1>Import {{$p.Name}}</h1>
+    <div class="muted small"><a href="/projects/{{$p.ID}}">Project page</a>{{with $p.RepoURL}} · <code>{{.}}</code>{{end}}</div>
+  </div>
+  <div class="actions">
+    {{if $i.Locked}}
+    <form method="post" action="/projects/{{$p.ID}}/delete"
+      hx-confirm="Abandon the import and delete project &quot;{{$p.Name}}&quot; with its runs and Copperforge's copy of the repository? The remote repository is not touched.">
+      <button class="danger" type="submit">Abandon import</button>
+    </form>
+    {{end}}
+  </div>
+</div>
+
+
+<div id="import-main" class="stack" {{if or $v.Analyzing (eq $i.Phase "rework")}}hx-get="/projects/{{$p.ID}}/import" hx-trigger="every 4s"
+  hx-select="#import-main" hx-target="this" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap"{{end}}>
+<ol class="import-steps small" aria-label="Import steps">
+  <li {{if eq $i.Phase "connect"}}aria-current="step"{{end}}>Connect</li>
+  <li {{if or (eq $i.Phase "analyzing") (eq $i.Phase "questions")}}aria-current="step"{{end}}>Analyze and answer</li>
+  <li {{if eq $i.Phase "ready"}}aria-current="step"{{end}}>Confirm</li>
+  <li {{if eq $i.Phase "rework"}}aria-current="step"{{end}}>Rework and test</li>
+  <li {{if eq $i.Phase "review"}}aria-current="step"{{end}}>Approve</li>
+  <li {{if eq $i.Phase "merged"}}aria-current="step"{{end}}>Check dev</li>
+</ol>
+{{with $v.PlanErr}}<div class="alert error small" role="alert">{{.}}</div>{{end}}
+
+{{if eq $i.Phase "connect"}}
+<section class="card stack" id="import-connect">
+  <div class="card-head"><h2>Connect to the repository</h2></div>
+  <p class="small muted">Copperforge could not read the repository yet. For an SSH remote, add the project's deploy key (on the <a href="/projects/{{$p.ID}}/git">Git configuration</a> tab) to your git server; for HTTPS, check the URL and access token. Then try again.</p>
+  <form method="post" action="/projects/{{$p.ID}}/import/retry">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="actions"><button type="submit">Try again</button></div>
+  </form>
+</section>
+{{end}}
+
+{{if $v.Analyzing}}{{template "import-analyzing" $v}}{{end}}
+
+{{if and $v.Plan (or (eq $i.Phase "questions") (eq $i.Phase "ready"))}}{{template "import-plan" $v}}{{end}}
+
+{{if eq $i.Phase "questions"}}{{template "import-questions" (dict "V" $v "CSRF" $.CSRF)}}{{end}}
+
+{{if eq $i.Phase "ready"}}{{template "import-confirm" (dict "V" $v "CSRF" $.CSRF)}}{{end}}
+
+{{if or (eq $i.Phase "rework") (eq $i.Phase "review") (eq $i.Phase "merged") (eq $i.Phase "done")}}
+<section class="card stack" id="import-run">
+  <div class="card-head">
+    <h2>Rework and verification</h2>
+    {{with $v.Run}}{{template "status" .Status}} <a class="push small" href="/runs/{{.ID}}">Run #{{.ID}}</a>{{end}}
+  </div>
+  {{if eq $i.Phase "rework"}}<p class="small muted">{{$v.Model}} reworks the repository, runs the tests in a test container and deploys each candidate to the dev node (security reviewed). This page updates by itself.</p>{{end}}
+  {{template "import-verifications" $v}}
+</section>
+{{end}}
+
+{{if eq $i.Phase "review"}}
+<section class="card stack" id="import-review">
+  <div class="card-head"><h2>Approve</h2></div>
+  {{if $v.CanMerge}}
+  <p class="small">The run's last verification passed. Review its changes (<a href="/runs/{{$i.RunID}}">run #{{$i.RunID}}</a>: files and diff; <a href="/projects/{{$p.ID}}/branches">Branches</a>), then merge them into <code>{{$p.DefaultBranch}}</code>, which deploys it to the dev node.</p>
+  <form method="post" action="/projects/{{$p.ID}}/import/merge" hx-confirm="Merge the verified import rework (run #{{$i.RunID}}) into {{$p.DefaultBranch}}?">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="confirm" value="yes">
+    <div class="actions"><button type="submit">Approve and merge into {{$p.DefaultBranch}}</button></div>
+  </form>
+  {{else}}
+  <div class="alert warn small">Not ready to merge: {{$v.MergeNote}}.</div>
+  {{end}}
+  {{template "import-continue" (dict "P" $p "CSRF" $.CSRF "Primary" (not $v.CanMerge))}}
+</section>
+{{end}}
+
+{{if eq $i.Phase "merged"}}
+<section class="card stack" id="import-check">
+  <div class="card-head"><h2>Check the dev app</h2></div>
+  <p class="small">The rework is on <code>{{$p.DefaultBranch}}</code> and deploys to the dev node. Open it and check that it works, then confirm the import to unlock the project.</p>
+  {{with $v.URLs}}<ul class="small">{{range .}}{{if eq .Env "dev"}}{{range .URLs}}<li><a href="{{.URL}}" hx-boost="false" target="_blank" rel="noopener noreferrer">{{.Label}}</a></li>{{end}}{{end}}{{end}}</ul>
+  {{else}}<p class="small muted">No dev address is known yet: see the <a href="/projects/{{$p.ID}}/deploy">Deploy</a> tab.</p>{{end}}
+  <form method="post" action="/projects/{{$p.ID}}/import/confirm" hx-confirm="Confirm that the dev app works and unlock the project?">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="confirm" value="yes">
+    <div class="actions"><button type="submit">Confirm imported</button></div>
+  </form>
+  {{template "import-continue" (dict "P" $p "CSRF" $.CSRF "Primary" false)}}
+</section>
+{{end}}
+
+{{if eq $i.Phase "done"}}
+<section class="card stack" id="import-done">
+  <div class="card-head"><h2>Imported</h2> <span class="badge s-succeeded">done</span></div>
+  <p class="small muted">The import was confirmed; the project works like any other.</p>
+</section>
+{{end}}
+</div>
+{{end}}
+
+{{/* The confirm form: nodes, ports, containers, tests. Data: dict V (importView), CSRF. */}}
+{{define "import-confirm"}}{{$v := .V}}{{$f := $v.Form}}{{$p := $v.Project}}
+<form class="card stack" id="import-confirm" method="post" action="/projects/{{$p.ID}}/import/start">
+  <div class="card-head"><h2>Confirm and start</h2></div>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <p class="small muted">Saves the deployment settings and the container template, then {{$v.Model}} reworks the repository on a run branch and verifies it: the tests in a test container, then a reviewed deployment to the dev node with its health check (at most 4 tries per run). Nothing reaches <code>{{$p.DefaultBranch}}</code> until you approve it.</p>
+  <div class="form-grid">
+    {{range $k := list "dev_node" "prod_node"}}{{$sel := $f.Get $k}}
+    <div>
+      <label for="im-{{$k}}">{{if eq $k "dev_node"}}Dev node <span class="hint">— required: the import is tested there</span>{{else}}Prod node <span class="hint">(optional)</span>{{end}}</label>
+      <select id="im-{{$k}}" name="{{$k}}">
+        <option value="">{{if eq $k "dev_node"}}Pick a node{{else}}None (not deployed){{end}}</option>
+        {{range (index (dict "dev_node" $v.DevNodes "prod_node" $v.ProdNodes) $k)}}<option value="{{.ID}}" {{if eq (printf "%d" .ID) $sel}}selected{{end}} {{if .Disabled}}disabled{{end}}>{{.Name}}{{with .Disabled}} ({{.}}){{end}}</option>{{end}}
+      </select>
+      {{template "field-error" index $f.Errors $k}}
+    </div>
+    {{end}}
+  </div>
+  <div class="form-grid">
+    {{range $k := list "dev_port" "prod_port"}}
+    <div>
+      <label for="im-{{$k}}">{{if eq $k "dev_port"}}Dev port <span class="hint">— the app's public port on the dev node</span>{{else}}Prod port <span class="hint">— the app's public port on the prod node</span>{{end}}</label>
+      <input id="im-{{$k}}" name="{{$k}}" type="number" min="1" max="65535" value="{{$f.Get $k}}" required placeholder="e.g. 8080">
+      {{template "field-error" index $f.Errors $k}}
+    </div>
+    {{end}}
+  </div>
+  <fieldset class="stack">
+    <legend>Containers</legend>
+    {{$c := $f.Get "containers"}}
+    <label class="checkbox"><input type="radio" name="containers" value="claude" {{if eq $c "claude"}}checked{{end}} {{if not (and $v.Plan $v.Plan.Containers)}}disabled{{end}}>
+      <span><strong>Claude's proposal</strong> <span class="hint">—
+      {{if and $v.Plan $v.Plan.Containers}}{{$v.Plan.Containers.Summary}}{{else if and $v.Plan $v.Plan.ContainersErr}}could not be used ({{$v.Plan.ContainersErr}}); pick a preset.{{else}}none.{{end}}</span></span></label>
+    {{range $v.Presets}}
+    <label class="checkbox"><input type="radio" name="containers" value="{{.Key}}" {{if eq .Key $c}}checked{{end}}>
+      <span><strong>{{.Name}}</strong> <span class="hint">— {{.About}}</span></span></label>
+    {{end}}
+    {{template "field-error" index $f.Errors "containers"}}
+    <div>
+      <label for="im-app-port">App port <span class="hint">— the App from Dockerfile preset only: the port the app listens on inside its container</span></label>
+      <input id="im-app-port" name="app_port" type="number" min="1" max="65535" value="{{$f.Get "app_port"}}">
+      {{template "field-error" index $f.Errors "app_port"}}
+    </div>
+  </fieldset>
+  {{if $v.Services}}
+  <div class="table-wrap"><table class="compact" id="import-services">
+    <thead><tr><th>Container</th><th>Runs</th><th>Ports</th><th>Storage</th><th>Notes</th></tr></thead>
+    <tbody>
+    {{range $v.Services}}<tr><td><code>{{.Name}}</code></td><td>{{.Runs}}</td><td>{{.Ports}}</td><td>{{or .Storage "—"}}</td><td>{{or .Notes "—"}}</td></tr>{{end}}
+    {{if $v.Postgres}}<tr><td><code>db</code></td><td>managed PostgreSQL {{$v.Postgres}}</td><td>5432/tcp (private)</td><td>kept on the node, backed up nightly</td><td>password made on the node</td></tr>{{end}}
+    </tbody>
+  </table></div>
+  {{else if $v.TemplateErr}}<p class="small muted">{{$v.TemplateErr}}</p>{{end}}
+  <div>
+    <label for="im-test-command">Test command <span class="hint">— run from the repository root in a test container; empty = no tests</span></label>
+    <textarea id="im-test-command" name="test_command" class="mono" maxlength="1000" spellcheck="false">{{$f.Get "test_command"}}</textarea>
+    {{template "field-error" index $f.Errors "test_command"}}
+  </div>
+  <div>
+    <label for="im-health">Health check path <span class="hint">— must answer 200 on the dev node; empty = no health check</span></label>
+    <input id="im-health" name="health_path" type="text" class="mono" value="{{$f.Get "health_path"}}" maxlength="300" spellcheck="false">
+    {{template "field-error" index $f.Errors "health_path"}}
+  </div>
+  <label class="checkbox"><input type="checkbox" name="test_containers" {{if $f.Get "test_containers"}}checked{{end}}>
+    <span>Allow test containers <span class="hint">— needed to run the tests: free-form commands in a throwaway rootless container on the dev node, internet egress only</span></span></label>
+  <label class="checkbox"><input type="checkbox" name="skip_review" {{if $f.Get "skip_review"}}checked{{end}}>
+    <span>Skip the security review <span class="hint">— for later deployments; the importer's own dev deploys are always reviewed</span></span></label>
+  {{if not $v.Global}}<div class="alert warn small">Deployments are off for this instance (<a href="/settings#deployments">Settings</a>): turn them on first, since the import is tested on the dev node.</div>{{end}}
+  <label class="checkbox"><input type="checkbox" name="confirm" value="yes" required {{if eq ($f.Get "confirm") "yes"}}checked{{end}}>
+    <span>The form is filled out correctly</span></label>
+  {{template "field-error" index $f.Errors "confirm"}}
+  <div class="actions"><button type="submit">Start import</button></div>
+</form>
+{{end}}
+
+{{/* Continue the import in a new run, with an optional note. Data: dict P (project), CSRF, Primary (bool). */}}
+{{define "import-continue"}}
+<form class="stack" method="post" action="/projects/{{.P.ID}}/import/continue" hx-confirm="Start another Import run that continues from the last one? It may use API credits.">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="confirm" value="yes">
+  <div>
+    <label for="im-note">Note for the next run <span class="hint">(optional) — what to fix or change</span></label>
+    <textarea id="im-note" name="note" maxlength="2000"></textarea>
+  </div>
+  <div class="actions"><button type="submit" class="{{if not .Primary}}secondary{{end}}">Continue the import</button></div>
+</form>
+{{end}}

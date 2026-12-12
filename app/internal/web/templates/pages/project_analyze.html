@@ -1,0 +1,22 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{$d := .Data}}{{$p := $d.Project}}
+<div class="page-head"><h1>Analyze {{$p.Name}} with Claude</h1></div>
+<form class="card stack" method="post" action="/projects/{{$p.ID}}/analyze">
+  {{with $.CSRF}}<input type="hidden" name="csrf_token" value="{{.}}">{{end}}
+  <input type="hidden" name="confirm" value="yes">
+  <p>Use <strong>{{$d.ModelName}}</strong> to analyze this repository and write the project context?</p>
+  <ul class="small">
+    <li>It <strong>may require API usage credits</strong>: it sends the file list, docs and build files from <code>{{$p.DefaultBranch}}</code>.</li>
+    <li>Runs in the background (a few minutes).</li>
+    <li>The result {{if $p.Context}}<strong>replaces the current project context</strong> ({{len $p.Context}} characters){{else}}becomes the project context{{end}}{{if not $p.Description}} and fills the empty description{{end}}.</li>
+  </ul>
+  {{if not $p.RepoURL}}<div class="alert error small">This project has no repository URL. <a href="/projects/{{$p.ID}}/edit">Set one</a> first.</div>{{end}}
+  {{if not $d.HasAPIKey}}<div class="alert error small">No Anthropic API key is configured. Add one on the <a href="/settings">Settings</a> page first.</div>{{end}}
+  {{if eq $p.AnalysisStatus "running"}}<div class="alert warn small">An analysis of this project is already running.</div>{{end}}
+  <div class="actions">
+    <button type="submit" hx-disabled-elt="this" {{if or (not $p.RepoURL) (not $d.HasAPIKey) (eq $p.AnalysisStatus "running")}}disabled{{end}}>Analyze with {{$d.ModelName}}</button>
+    <a class="button secondary" href="/projects/{{$p.ID}}">{{if $p.Context}}Keep the current context{{else}}Skip{{end}}</a>
+  </div>
+</form>
+{{end}}

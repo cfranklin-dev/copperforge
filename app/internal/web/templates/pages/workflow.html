@@ -1,0 +1,391 @@
+{{define "title"}}{{.Data.Workflow.Name}}{{end}}
+{{define "content"}}
+{{$wf := .Data.Workflow}}
+<div class="page-head">
+  <div>
+    <h1>{{$wf.Name}}{{if $wf.IsGlobal}} <span class="badge" title="Shared by every project; its steps cannot be changed">built-in</span>{{end}}{{if $wf.Disabled}} <span class="badge s-canceled">disabled</span>{{end}}</h1>
+    <div class="muted small">Project <a href="/projects/{{$wf.ProjectID}}">{{$wf.ProjectName}}</a></div>
+  </div>
+  <div class="actions">
+    <a class="button secondary" href="/workflows/{{$wf.ID}}/edit">Edit</a>
+    <a class="button secondary" href="/workflows/{{$wf.ID}}/export" hx-boost="false" download
+      title="Download this workflow (with its sub-workflows and the agents they use) as a JSON file to import elsewhere; secrets and project settings are not included">Export</a>
+    {{if not $wf.IsInternal}}<form method="post" action="/workflows/{{$wf.ID}}/clone">
+      <button class="secondary" type="submit" title="Copy this workflow with its steps and variables">Clone</button>
+    </form>{{end}}
+    {{if $wf.IsGlobal}}
+    <form method="post" action="/workflows/{{$wf.ID}}/toggle">
+      {{if $wf.Disabled}}<input type="hidden" name="disabled" value="false"><button type="submit">Enable</button>
+      {{else}}<input type="hidden" name="disabled" value="true"><button class="secondary" type="submit" title="Start no new runs of this workflow in this project">Disable</button>{{end}}
+    </form>
+    {{else}}
+    <form method="post" action="/workflows/{{$wf.ID}}/delete" hx-confirm="Delete workflow &quot;{{$wf.Name}}&quot; and its run history?">
+      <button class="danger" type="submit">Delete</button>
+    </form>
+    {{end}}
+  </div>
+</div>
+{{with $wf.Description}}<p>{{.}}</p>{{end}}
+{{if $wf.IsInternal}}<div class="alert{{if $wf.Disabled}} warn{{end}} small">Internal workflow for {{if eq $wf.GlobalKey "docs"}}the project docs{{else}}the Resolve button{{end}}; read-only.
+  {{if $wf.Disabled}}Disabled for this project: nothing starts it.{{end}}</div>
+{{else if $wf.IsGlobal}}<div class="alert{{if $wf.Disabled}} warn{{end}} small">Built-in and shared by every project; read-only{{if not $wf.Disabled}} (clone it for an editable copy){{end}}.
+  {{if $wf.Disabled}}Disabled for this project: nothing starts it.{{end}}</div>{{end}}
+{{if $wf.CostCapUSD}}<p class="small muted">Spend cap: {{money $wf.CostCapUSD}} per run at list price (<a href="/workflows/{{$wf.ID}}/edit">edit</a>).</p>{{end}}
+{{with .Data.Extra}}
+<div class="two-col">
+<section class="card">
+  <h2>Start a run</h2>
+  <form class="stack" method="post" action="/workflows/{{$wf.ID}}/runs">
+    <div>
+      <label for="run-input">Input <span class="hint">— available to prompts as <code>{{"{{.Input}}"}}</code></span></label>
+      <textarea id="run-input" name="input" placeholder="Describe the change, paste an issue, or a bug report…"></textarea>
+    </div>
+    {{with $.Data.Vars}}{{template "var-inputs" (dict "Vars" . "Prefix" "run-var" "Desc" true)}}{{end}}
+    <div class="row">
+      <button type="submit" {{if or (not $.Data.Valid) $wf.Disabled}}disabled{{end}}>Run workflow</button>
+      <button class="secondary" type="button" hx-post="/workflows/{{$wf.ID}}/estimate" hx-include="closest form"
+        hx-target="#wf-estimate" hx-swap="innerHTML" hx-disabled-elt="this" {{if not $.Data.Valid}}disabled{{end}}
+        title="Count each step's input tokens with the Anthropic API (free; nothing is generated)">Estimate tokens</button>
+      {{if not $.Data.Valid}}<span class="small field-error">Fix the steps below before running.</span>{{end}}
+    </div>
+    <div id="wf-estimate" aria-live="polite"></div>
+  </form>
+</section>
+{{if .Recent}}
+<section class="card">
+  <div class="card-head"><h2>Recent runs</h2><a class="small push" href="/runs">All runs</a></div>
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Run</th><th>Status</th><th>Input</th><th>Started</th></tr></thead>
+    <tbody>{{range .Recent}}<tr>
+      <td><a href="/runs/{{.ID}}">#{{.ID}}</a></td><td>{{template "status" .Status}}</td>
+      <td class="small">{{truncate 80 (firstLine .Input)}}</td><td>{{template "time" .CreatedAt}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>
+</section>
+{{end}}
+</div>
+{{end}}
+{{template "steps" .}}
+{{template "variables" .}}
+{{with .Data.Extra}}
+<div class="two-col">
+{{template "webhook-panel" (dict "Data" .Webhook)}}
+{{template "schedule-panel" (dict "Data" .Schedule)}}
+</div>
+{{end}}
+{{end}}
+
+{{define "variables"}}
+{{$d := .Data}}{{$f := $d.VarForm}}
+<section id="variables" class="card stack">
+  <div class="card-head"><h2>Variables</h2><span class="hint">use as <code>{{"{{.Vars.name}}"}}</code> in prompts, <code>.Vars.name</code> in conditions</span></div>
+  {{if $d.Vars}}
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Name</th><th>Default</th><th>Choices</th><th>Description</th><th></th></tr></thead>
+    <tbody>{{range $d.Vars}}<tr>
+      <td><code>{{.Name}}</code></td>
+      <td class="small">{{with .Default}}<code>{{truncate 60 .}}</code>{{else}}<span class="muted">empty</span>{{end}}</td>
+      <td class="small">{{if .Choices}}{{range $i, $c := .Choices}}{{if $i}}, {{end}}<code>{{$c}}</code>{{end}}{{else}}<span class="muted">any text</span>{{end}}</td>
+      <td class="small">{{.Description}}</td>
+      <td class="num">{{if not $d.Workflow.IsGlobal}}<div class="actions">
+        <a class="button secondary small" href="/workflows/{{$d.Workflow.ID}}?var={{.ID}}#variables">Edit</a>
+        <form method="post" action="/workflows/{{$d.Workflow.ID}}/variables/{{.ID}}/delete" hx-confirm="Remove variable {{.Name}}? Steps that use it will need attention.">
+          <button class="danger small" type="submit">Remove</button>
+        </form>
+      </div>{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>
+  {{end}}
+  {{if $d.Workflow.IsGlobal}}{{if not $d.Vars}}<p class="small muted">No variables.</p>{{end}}{{else}}
+  <details class="stack" {{if or $d.VarEditID $f.Errors}}open{{end}}>
+    <summary><strong>{{if $d.VarEditID}}Edit variable{{else}}Add a variable{{end}}</strong></summary>
+    <form class="stack" method="post" action="/workflows/{{$d.Workflow.ID}}/variables{{if $d.VarEditID}}/{{$d.VarEditID}}{{end}}">
+      <div class="form-grid">
+        <div>
+          <label for="var-name">Name <span class="hint">letters, digits, _</span></label>
+          <input id="var-name" name="name" type="text" value="{{$f.Get "name"}}" required maxlength="64" pattern="[A-Za-z_][A-Za-z0-9_]*" placeholder="mode">
+          {{template "field-error" index $f.Errors "name"}}
+        </div>
+        <div>
+          <label for="var-default">Default value</label>
+          <input id="var-default" name="default" type="text" value="{{$f.Get "default"}}" maxlength="20000" placeholder="quick">
+          {{template "field-error" index $f.Errors "default"}}
+        </div>
+        <div>
+          <label for="var-choices">Choices <span class="hint">(optional, comma-separated)</span></label>
+          <input id="var-choices" name="choices" type="text" value="{{$f.Get "choices"}}" maxlength="5000" placeholder="quick, full">
+          {{template "field-error" index $f.Errors "choices"}}
+        </div>
+        <div>
+          <label for="var-description">Description</label>
+          <input id="var-description" name="description" type="text" value="{{$f.Get "description"}}" maxlength="500">
+          {{template "field-error" index $f.Errors "description"}}
+        </div>
+      </div>
+      <div class="actions">
+        <button type="submit">{{if $d.VarEditID}}Save variable{{else}}Add variable{{end}}</button>
+        {{if $d.VarEditID}}<a class="button secondary" href="/workflows/{{$d.Workflow.ID}}#variables">Cancel</a>{{end}}
+      </div>
+    </form>
+  </details>
+  {{end}}
+</section>
+{{end}}
+
+{{define "steps"}}
+{{$d := .Data}}
+<section id="steps" class="card">
+  <div class="card-head">
+    <h2>Steps</h2>
+    {{if and $d.Steps (not $d.Valid)}}<span class="badge s-failed">needs attention</span>{{end}}
+  </div>
+  {{if $d.Steps}}
+  <ol class="steps">
+    {{range $i, $st := $d.Steps}}
+    <li class="step">
+      {{if eq $st.ID $d.EditID}}
+        {{template "step-form" (dict "D" $d "Action" (printf "/workflows/%d/steps/%d" $d.Workflow.ID $st.ID) "Submit" "Save step" "Cancel" true "TID" "tpl-edit")}}
+      {{else}}
+      <div class="row">
+        <strong>{{add $i 1}}. {{$st.Name}}</strong>
+        {{if $st.IsCommit}}<span class="badge" title="Commits the run's pending repository changes to its branch; calls no model">commit</span>
+        {{else if $st.IsMerge}}<span class="badge" title="Merges the run's branch into the project's default branch inside Copperforge (never pushes); calls no model">merge</span>
+        {{else if $st.IsCloseTicket}}<span class="badge" title="Resolves the ticket that started the run with a note referencing the merge commit, and asks the submitter to confirm the fix; calls no model">close ticket</span>
+        {{else if $st.IsTest}}<span class="badge s-failed" title="Test steps were removed with sandboxes (issue #128): runs fail at this step">test (removed)</span>
+          <span class="small">Delete this step: test steps no longer run.</span>
+        {{else if $st.IsWorkflows}}<span class="badge" title="Runs other workflows of this project in parallel and passes their results on">workflows</span>
+          <span class="small">{{range $d.Workflows}}{{if inList $st.SubWorkflows .ID}}<a href="/workflows/{{.ID}}">{{.Name}}</a> {{end}}{{end}}</span>
+        {{else}}<span class="small">by <a href="/agents/{{$st.AgentID}}/edit">{{$st.AgentName}}</a> <code>{{$st.AgentModel}}</code></span>{{end}}
+        {{if $st.RequiresApproval}}<span class="badge s-awaiting_approval" title="The run pauses for human approval before this step">approval</span>{{end}}
+        {{with $st.Condition}}<span class="small" title="The step runs only when this condition is true; otherwise it is skipped">if <code>{{.}}</code></span>{{end}}
+        {{if eq $st.RepoAccess "read"}}<span class="badge" title="The agent can list, read and search the project repository">repo: read</span>
+        {{else if eq $st.RepoAccess "write"}}<span class="badge" title="The agent can read the repository and stage file changes for review">repo: read &amp; write</span>{{end}}
+        {{if $st.Batch}}<span class="badge" title="Sent through the Message Batches API: half price, but may take minutes to hours">batch</span>{{end}}
+        {{if $st.NodeTools}}<span class="badge" title="The agent can check the project's dev node and redeploy the dev branch there">dev node</span>{{end}}
+        {{if not $d.Workflow.IsGlobal}}<div class="actions push">
+          <button class="secondary small" type="button" title="Move up" aria-label="Move {{$st.Name}} up" {{if eq $i 0}}disabled{{end}}
+            hx-post="/workflows/{{$d.Workflow.ID}}/steps/{{$st.ID}}/move?dir=up" hx-target="#steps" hx-swap="outerHTML">↑</button>
+          <button class="secondary small" type="button" title="Move down" aria-label="Move {{$st.Name}} down" {{if eq (add $i 1) (len $d.Steps)}}disabled{{end}}
+            hx-post="/workflows/{{$d.Workflow.ID}}/steps/{{$st.ID}}/move?dir=down" hx-target="#steps" hx-swap="outerHTML">↓</button>
+          <button class="secondary small" type="button"
+            hx-get="/workflows/{{$d.Workflow.ID}}/steps/{{$st.ID}}/edit" hx-target="#steps" hx-swap="outerHTML">Edit</button>
+          <button class="danger small" type="button" hx-confirm="Remove step &quot;{{$st.Name}}&quot;?"
+            hx-post="/workflows/{{$d.Workflow.ID}}/steps/{{$st.ID}}/delete" hx-target="#steps" hx-swap="outerHTML">Remove</button>
+        </div>{{end}}
+      </div>
+      {{with $st.Problem}}<div class="field-error">Template problem: {{.}}</div>{{end}}
+      {{if or $st.PromptTemplate (not $st.NoModel)}}<details>
+        <summary>{{if $st.IsCloseTicket}}Closing note{{else if $st.IsWorkflows}}Sub-workflow input{{else if $st.NoModel}}Commit message{{else}}Prompt template{{end}}</summary>
+        <pre>{{$st.PromptTemplate}}</pre>
+      </details>{{end}}
+      {{end}}
+    </li>
+    {{end}}
+  </ol>
+  {{else}}
+  <p class="muted">No steps yet. Add the first one below.</p>
+  {{end}}
+
+  {{if not (or $d.EditID $d.Workflow.IsGlobal)}}
+  <details class="stack" {{if or (not $d.Steps) $d.Form.Errors}}open{{end}}>
+    <summary><strong>Add a step</strong></summary>
+    {{template "step-form" (dict "D" $d "Action" (printf "/workflows/%d/steps" $d.Workflow.ID) "Submit" "Add step" "Cancel" false "TID" "tpl-new")}}
+  </details>
+  {{end}}
+</section>
+{{end}}
+
+{{define "step-form"}}
+{{$d := .D}}{{$f := $d.Form}}{{$tid := .TID}}
+<form class="stack" hx-post="{{.Action}}" hx-target="#steps" hx-swap="outerHTML">
+  <div class="form-grid">
+    <div>
+      <label for="{{$tid}}-name">Step name</label>
+      <input id="{{$tid}}-name" name="name" type="text" value="{{$f.Get "name"}}" required maxlength="80" placeholder="Plan">
+      {{template "field-error" index $f.Errors "name"}}
+    </div>
+    <div>
+      <label for="{{$tid}}-kind">Type</label>
+      <select id="{{$tid}}-kind" name="kind">
+        {{- $kind := $f.Get "kind"}}
+        <option value="agent" {{if not (eq $kind "commit" "merge" "close_ticket" "workflows")}}selected{{end}}>Agent: call a model</option>
+        <option value="commit" {{if eq $kind "commit"}}selected{{end}}>Commit: commit the run's repository changes</option>
+        <option value="merge" {{if eq $kind "merge"}}selected{{end}}>Merge: merge the run's branch into the default branch</option>
+        <option value="close_ticket" {{if eq $kind "close_ticket"}}selected{{end}}>Close ticket: close the run's ticket with a note</option>
+        <option value="workflows" {{if eq $kind "workflows"}}selected{{end}}>Workflows: run other workflows in parallel</option>
+      </select>
+      {{template "field-error" index $f.Errors "kind"}}
+    </div>
+    <div>
+      <label for="{{$tid}}-agent">Agent <span class="hint">(agent steps)</span></label>
+      <select id="{{$tid}}-agent" name="agent_id">
+        {{range $d.Agents}}<option value="{{.ID}}" {{if eq (printf "%d" .ID) ($f.Get "agent_id")}}selected{{end}}>{{.Name}} ({{.Model}}, {{.Effort}})</option>{{end}}
+      </select>
+      {{template "field-error" index $f.Errors "agent_id"}}
+    </div>
+  </div>
+  <div>
+    <label for="{{$tid}}">Prompt template <span class="hint">— commit/merge: commit message; close ticket: closing note; workflows: sub-workflow input (optional)</span></label>
+    <div class="row small" aria-label="Insert variable">
+      {{range $d.Variables}}
+      <button type="button" class="secondary small" title="{{.Help}}"
+        _="on click set ta to #{{$tid}} then call ta.setRangeText('{{.Expr}}', ta.selectionStart, ta.selectionEnd, 'end') then call ta.focus()">{{.Expr}}</button>
+      {{end}}
+    </div>
+    <textarea id="{{$tid}}" name="prompt_template" class="tall mono">{{$f.Get "prompt_template"}}</textarea>
+    {{template "field-error" index $f.Errors "prompt_template"}}
+  </div>
+  <div>
+    <label for="{{$tid}}-condition">Run only if <span class="hint">(optional) — e.g. <code>eq .Vars.mode "full"</code>; false skips the step</span></label>
+    <input id="{{$tid}}-condition" name="condition" type="text" class="mono" value="{{$f.Get "condition"}}" maxlength="500">
+    {{template "field-error" index $f.Errors "condition"}}
+  </div>
+  <div>
+    <label for="{{$tid}}-repo">Repository access <span class="hint">(agent steps)</span></label>
+    <select id="{{$tid}}-repo" name="repo_access">
+      <option value="" {{if eq ($f.Get "repo_access") ""}}selected{{end}}>None (text in, text out)</option>
+      <option value="read" {{if eq ($f.Get "repo_access") "read"}}selected{{end}}>Read: list, read and search files</option>
+      <option value="write" {{if eq ($f.Get "repo_access") "write"}}selected{{end}}>Read &amp; write: also stage file changes for review</option>
+    </select>
+    {{template "field-error" index $f.Errors "repo_access"}}
+  </div>
+  <div>
+    <label for="{{$tid}}-subs">Workflows to run <span class="hint">(workflows steps; run in parallel, results via <code>{{"{{"}}step "Name"{{"}}"}}</code>)</span></label>
+    <select id="{{$tid}}-subs" name="sub_workflows" multiple size="4">
+      {{range $d.Workflows}}<option value="{{.ID}}" {{if inList ($f.Get "sub_workflows") .ID}}selected{{end}} {{if index $d.SubProblems .ID}}disabled title="{{index $d.SubProblems .ID}}"{{end}}>{{.Name}}{{with index $d.SubProblems .ID}} (unavailable: {{.}}){{end}}</option>{{end}}
+    </select>
+    {{template "field-error" index $f.Errors "sub_workflows"}}
+  </div>
+  <label class="checkbox"><input type="checkbox" name="node_tools" {{if eq ($f.Get "node_tools") "on"}}checked{{end}}>
+    <span>Dev node tools: read-only checks and a reviewed dev redeploy on the project's dev node, plus commands in a throwaway test container if the project allows them <span class="hint">(needs repository access and a dev node)</span></span></label>
+  {{template "field-error" index $f.Errors "node_tools"}}
+  <label class="checkbox"><input type="checkbox" name="batch" {{if eq ($f.Get "batch") "on"}}checked{{end}}>
+    <span>Not urgent: Message Batches API at half price <span class="hint">(no repository access; may take hours)</span></span></label>
+  <label class="checkbox"><input type="checkbox" name="requires_approval" {{if or (eq ($f.Get "requires_approval") "on") (eq ($f.Get "requires_approval") "true")}}checked{{end}}>
+    Require human approval before this step runs</label>
+  <div class="actions">
+    <button type="submit">{{.Submit}}</button>
+    {{if .Cancel}}<button type="button" class="secondary" hx-get="/workflows/{{$d.Workflow.ID}}/steps" hx-target="#steps" hx-swap="outerHTML">Cancel</button>{{end}}
+  </div>
+</form>
+{{end}}
+
+{{define "webhook-panel"}}
+{{$h := .Data}}{{$wf := $h.Workflow}}
+<section id="webhook-panel" class="card stack">
+  <div class="card-head">
+    <h2>Webhook trigger</h2>
+    {{if $wf.WebhookEnabled}}<span class="badge s-succeeded">enabled</span>{{else}}<span class="badge s-canceled">disabled</span>{{end}}
+    <button type="button" class="{{if $wf.WebhookEnabled}}secondary{{end}} small push"
+      hx-post="/workflows/{{$wf.ID}}/webhook/toggle" hx-target="#webhook-panel" hx-swap="outerHTML">{{if $wf.WebhookEnabled}}Disable{{else}}Enable{{end}}</button>
+  </div>
+  <p class="small muted">Auth: <code>X-AgentFlow-Token</code>, <code>Authorization: Bearer</code> or a forge webhook secret (HMAC-SHA256).</p>
+  {{with $h.Message}}<div class="alert ok small">{{.}}</div>{{end}}
+  {{with $h.Warning}}<div class="alert error small">{{.}}</div>{{end}}
+  <div><strong class="small">URL</strong><pre>{{$h.URL}}</pre></div>
+  {{with $h.ForgejoRepo}}
+  <form class="row small" hx-post="/workflows/{{$wf.ID}}/webhook/forgejo" hx-target="#webhook-panel" hx-swap="outerHTML" hx-disabled-elt="find button">
+    <strong>Forgejo</strong>
+    <span>Register on <code>{{.}}</code> for</span>
+    {{range $h.HookEvents}}<label class="checkbox"><input type="checkbox" name="event" value="{{.}}" {{if eq . "push"}}checked{{end}}> {{.}}</label>{{end}}
+    <button type="submit" class="secondary small" title="Creates or updates the repository webhook, signed with this workflow's token, and enables the trigger">Register webhook</button>
+  </form>
+  {{end}}
+  <details class="stack">
+    <summary>Token &amp; example</summary>
+    <div class="row">
+      <code id="wh-token-{{$wf.ID}}">{{$wf.WebhookToken}}</code>
+      {{template "copy-button" (printf "#wh-token-%d" $wf.ID)}}
+      <button type="button" class="danger small" hx-post="/workflows/{{$wf.ID}}/webhook/rotate" hx-target="#webhook-panel" hx-swap="outerHTML"
+        hx-confirm="Rotate the token? Existing senders stop working until updated.">Rotate</button>
+    </div>
+    <pre>curl -X POST {{$h.URL}} \
+  -H "X-AgentFlow-Token: {{$wf.WebhookToken}}" \
+  -H "Content-Type: application/json" \
+  -d '{"input": "Fix the flaky login test"}'</pre>
+  </details>
+</section>
+{{end}}
+
+{{/* Scheduled trigger (issue #90). */}}
+{{define "schedule-panel"}}
+{{$p := .Data}}{{$wf := $p.Workflow}}{{$f := $p.Form}}{{$sch := $p.Schedule}}
+<section id="schedule-panel" class="card stack">
+  <div class="card-head">
+    <h2>Schedule</h2>
+    {{with $sch}}{{if .Enabled}}<span class="badge s-succeeded">enabled</span>{{else}}<span class="badge s-canceled">paused</span>{{end}}
+    <div class="actions">
+      <button type="button" class="secondary small" hx-post="/workflows/{{$wf.ID}}/schedule/toggle" hx-target="#schedule-panel" hx-swap="outerHTML">{{if .Enabled}}Pause{{else}}Resume{{end}}</button>
+      <button type="button" class="danger small" hx-post="/workflows/{{$wf.ID}}/schedule/delete" hx-target="#schedule-panel" hx-swap="outerHTML"
+        hx-confirm="Remove the schedule of {{$wf.Name}}?">Remove</button>
+    </div>{{end}}
+  </div>
+  <p class="small muted">Times in UTC; skipped while {{maxQueued}} runs wait; missed slots are not caught up.</p>
+  {{with $sch}}
+  <dl class="kv small">
+    <dt>Runs</dt><dd>{{$p.Describe}}</dd>
+    <dt>Next run</dt><dd>{{if .NextRunAt}}<time datetime="{{isoTime .NextRunAt}}">{{fmtTime .NextRunAt}}</time> ({{until .NextRunAt}}){{else}}<span class="muted">paused</span>{{end}}</dd>
+    <dt>Last run</dt><dd>{{if .LastRunID}}<a href="/runs/{{.LastRunID}}">#{{.LastRunID}}</a>{{end}} {{template "time" .LastRunAt}}</dd>
+  </dl>
+  {{with .LastError}}<div class="alert error small">Last scheduled run not started: {{.}}</div>{{end}}
+  {{end}}
+  <details class="stack" {{if $p.Open}}open{{end}}>
+    <summary><strong>{{if $sch}}Change the schedule{{else}}Add a schedule{{end}}</strong></summary>
+    <form class="stack" hx-post="/workflows/{{$wf.ID}}/schedule" hx-target="#schedule-panel" hx-swap="outerHTML">
+      <div class="form-grid">
+        <div>
+          <label for="sch-mode-{{$wf.ID}}">Repeat</label>
+          <select id="sch-mode-{{$wf.ID}}" name="mode">
+            <option value="every" {{if eq ($f.Get "mode") "every"}}selected{{end}}>Every N hours</option>
+            <option value="daily" {{if eq ($f.Get "mode") "daily"}}selected{{end}}>Daily at a time</option>
+            <option value="cron" {{if eq ($f.Get "mode") "cron"}}selected{{end}}>Cron expression</option>
+          </select>
+          {{template "field-error" index $f.Errors "mode"}}
+        </div>
+        <div>
+          <label for="sch-hours-{{$wf.ID}}">Hours <span class="hint">(every N hours)</span></label>
+          <input id="sch-hours-{{$wf.ID}}" name="hours" type="number" min="1" max="168" value="{{$f.Get "hours"}}">
+          {{template "field-error" index $f.Errors "hours"}}
+        </div>
+        <div>
+          <label for="sch-at-{{$wf.ID}}">Time <span class="hint">(daily, HH:MM UTC)</span></label>
+          <input id="sch-at-{{$wf.ID}}" name="at" type="text" value="{{$f.Get "at"}}" maxlength="5" placeholder="03:00">
+          {{template "field-error" index $f.Errors "at"}}
+        </div>
+        <div>
+          <label for="sch-cron-{{$wf.ID}}">Cron <span class="hint">(minute hour day month weekday, UTC)</span></label>
+          <input id="sch-cron-{{$wf.ID}}" name="cron" type="text" class="mono" value="{{$f.Get "cron"}}" maxlength="200" placeholder="0 3 * * 1">
+          {{template "field-error" index $f.Errors "cron"}}
+        </div>
+      </div>
+      <div>
+        <label for="sch-input-{{$wf.ID}}">Run input <span class="hint">(optional)</span></label>
+        <textarea id="sch-input-{{$wf.ID}}" name="input" placeholder="Audit the dependencies for known vulnerabilities…">{{$f.Get "input"}}</textarea>
+        {{template "field-error" index $f.Errors "input"}}
+      </div>
+      {{with $p.Vars}}{{template "var-inputs" (dict "Vars" . "Prefix" (printf "sch-var-%d" $wf.ID) "Form" $f "Desc" true)}}{{end}}
+      {{template "field-error" index $f.Errors "vars"}}
+      <div class="actions"><button type="submit">Save schedule</button></div>
+    </form>
+  </details>
+</section>
+{{end}}
+
+{{/* Token estimate for the run form (issue #45). */}}
+{{define "workflow-estimate"}}{{$e := .Data}}
+{{if $e.Problem}}<p class="small field-error">{{$e.Problem}}</p>{{else}}
+<div class="table-wrap"><table class="small">
+  <thead><tr><th>Step</th><th>Agent</th><th class="num">Input tokens</th><th class="num">Max output</th><th>Notes</th></tr></thead>
+  <tbody>{{range $e.Steps}}<tr>
+    <td>{{.Name}}</td>
+    {{if eq .Kind "commit" "merge" "close_ticket" "workflows" "test"}}<td class="muted" colspan="3">{{.Kind}} step, no model call of its own</td><td></td>
+    {{else}}<td>{{.Agent}}{{with .Model}} <code>{{.}}</code>{{end}}</td>
+    <td class="num">{{if .Problem}}<span class="field-error">unavailable</span>{{else}}{{num .Tokens}}{{end}}</td>
+    <td class="num">{{if .MaxOutput}}{{num .MaxOutput}}{{end}}</td>
+    <td class="muted">{{with .Problem}}{{.}}{{else}}{{if .Earlier}}earlier outputs not included; {{end}}{{if .Tools}}plus tool results on each tool turn; {{end}}{{if .Condition}}may be skipped{{end}}{{end}}</td>{{end}}
+  </tr>{{end}}</tbody>
+  <tfoot><tr><th colspan="2">Total</th><th class="num">{{num $e.Total}}</th><th class="num">{{num $e.MaxOutput}}</th><th></th></tr></tfoot>
+</table></div>
+<p class="hint">First request of each step; earlier outputs count as empty.</p>
+{{end}}
+{{end}}

@@ -1,0 +1,19 @@
+{{define "title"}}Log in{{end}}
+{{define "content"}}
+<div class="card login">
+  <h1>Copperforge</h1>
+  {{with .Data.Error}}<div class="alert error" role="alert">{{.}}</div>{{end}}
+  <form method="post" action="/login" class="stack" hx-boost="false">
+    <input type="hidden" name="next" value="{{.Data.Next}}">
+    <div>
+      <label for="username">User name</label>
+      <input id="username" name="username" type="text" value="{{.Data.Username}}" autocomplete="username" maxlength="64" spellcheck="false" autofocus>
+    </div>
+    <div>
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <div class="actions"><button type="submit">Log in</button></div>
+  </form>
+</div>
+{{end}}

@@ -1,0 +1,208 @@
+{{define "title"}}New project{{end}}
+{{define "content"}}
+<div class="page-head">
+  <h1>New project</h1>
+  <div class="actions"><button type="button" class="secondary" data-wizard-clear title="Forget what this browser kept of the form">Clear form</button>
+    <a class="button secondary" href="/projects/new/basic">Use the basic form</a></div>
+</div>
+{{template "wizard-form" .}}
+{{end}}
+
+{{/* The wizard's form (issue #125): the required fields, then the dynamic
+     fields Claude's plan adds. Re-rendered in place by Plan and by Build's
+     validation errors. Summary, requirements, labels, hints and options are
+     model output: always escaped. */}}
+{{define "wizard-form"}}{{$v := .Data}}{{$f := $v.Form}}
+{{/* data-wizard-restore: js/wizard.js refills a fresh form from this browser's saved entries (issue #152).
+     Two columns (issue #157): the project and its deployment on the left, Claude's plan and the build button on the
+     right (sticky); stacked on narrow screens. The columns live here so htmx's outerHTML swaps of #wizard keep them. */}}
+<form id="wizard" class="wizard-layout" {{if $v.Restore}}data-wizard-restore{{end}} hx-post="/projects/new/build" hx-target="#wizard" hx-swap="outerHTML"
+  hx-disabled-elt="#wizard button" hx-indicator="#wizard-working">
+  <div class="wizard-main">
+  <section class="card stack">
+    <div class="card-head"><h2>The project</h2></div>
+    <p class="small muted">Describe the app; Claude works out what the first version needs and asks you about the decisions it depends on.
+      Then {{$v.Builder}} builds it and Copperforge deploys it to the dev node. All fields here are required.</p>
+    <div>
+      <label for="wz-name">Project name</label>
+      <input id="wz-name" name="name" type="text" value="{{$f.Get "name"}}" required maxlength="100" {{if not $v.Fragment}}autofocus{{end}}>
+      {{template "field-error" index $f.Errors "name"}}
+    </div>
+    <div>
+      <label for="wz-description">Description <span class="hint">— what the app is for, who uses it and what it must do</span></label>
+      <textarea id="wz-description" name="description" required maxlength="2000">{{$f.Get "description"}}</textarea>
+      {{template "field-error" index $f.Errors "description"}}
+    </div>
+  </section>
+
+  {{/* Deployment details (issue #147): nodes, the main public port, the containers and optional tunnel hostnames.
+       Changing a node or the containers re-renders the form (nothing is saved); ports apply on the next re-render or plan. */}}
+  <section class="card stack" id="wizard-deploy">
+    <div class="card-head"><h2>Deployment details</h2></div>
+    <p class="small muted">Only the app's main port is public; other containers stay private.</p>
+    <div class="form-grid">
+      {{template "wizard-node" (dict "Key" "dev_node" "Label" "Dev node" "Nodes" $v.DevNodes "Form" $f)}}
+      {{template "wizard-node" (dict "Key" "prod_node" "Label" "Prod node" "Nodes" $v.ProdNodes "Form" $f)}}
+    </div>
+    <div class="form-grid">
+      {{template "wizard-port" (dict "Key" "dev_port" "ID" "wz-dev-port" "Label" "Dev port" "Hint" "the app's public port on the dev node" "Form" $f)}}
+      {{template "wizard-port" (dict "Key" "prod_port" "ID" "wz-prod-port" "Label" "Prod port" "Hint" "the app's public port on the prod node" "Form" $f)}}
+    </div>
+    <fieldset class="stack">
+      <legend>Containers</legend>
+      {{$c := $f.Get "containers"}}
+      <label class="checkbox"><input type="radio" name="containers" value="claude" {{if eq $c "claude"}}checked{{end}} {{if not (and $v.Plan $v.Plan.Containers)}}disabled{{end}}
+        hx-post="/projects/new/form" hx-trigger="change" hx-target="#wizard" hx-swap="outerHTML">
+        <span><strong>Claude's recommendation</strong> <span class="hint">—
+        {{if and $v.Plan $v.Plan.Containers}}{{$v.Plan.Containers.Summary}}
+        {{else if and $v.Plan $v.Plan.ContainersErr}}Claude's recommendation could not be used ({{$v.Plan.ContainersErr}}); plan again or pick a preset.
+        {{else}}plan with Claude (on the right) to get containers that fit the requirements.{{end}}</span></span></label>
+      {{range $v.Presets}}
+      <label class="checkbox"><input type="radio" name="containers" value="{{.Key}}" {{if eq .Key $c}}checked{{end}}
+        hx-post="/projects/new/form" hx-trigger="change" hx-target="#wizard" hx-swap="outerHTML">
+        <span><strong>{{.Name}}</strong> <span class="hint">— {{.About}}</span></span></label>
+      {{end}}
+      {{template "field-error" index $f.Errors "containers"}}
+    </fieldset>
+    {{if eq $c "app"}}
+    <div class="form-grid">
+      <div>
+        <label for="wz-app-port">App port <span class="hint">— the port the app listens on inside its container</span></label>
+        <input id="wz-app-port" name="app_port" type="number" min="1" max="65535" value="{{$f.Get "app_port"}}" required
+          hx-post="/projects/new/form" hx-trigger="change" hx-target="#wizard" hx-swap="outerHTML">
+        {{template "field-error" index $f.Errors "app_port"}}
+      </div>
+    </div>
+    {{end}}
+    {{if $v.Services}}
+    <div class="table-wrap"><table class="compact" id="wizard-services">
+      <thead><tr><th>Container</th><th>Runs</th><th>Ports</th><th>Storage</th><th>Notes</th></tr></thead>
+      <tbody>
+      {{range $v.Services}}<tr><td><code>{{.Name}}</code></td><td>{{.Runs}}</td><td>{{.Ports}}</td><td>{{or .Storage "—"}}</td><td>{{or .Notes "—"}}</td></tr>{{end}}
+      {{if $v.Postgres}}<tr><td><code>db</code></td><td>managed PostgreSQL {{$v.Postgres}}</td><td>5432/tcp (private)</td><td>kept on the node, backed up nightly</td><td>password made on the node</td></tr>{{end}}
+      </tbody>
+    </table></div>
+    <p class="hint">Saved as the container template (Docker tab).</p>
+    {{else if $v.TemplateErr}}<p class="small muted">{{$v.TemplateErr}}</p>{{end}}
+
+    {{if $v.Cloudflare}}
+    <h3>Public hostnames <span class="hint">(optional)</span></h3>
+    <p class="small muted">Routed through the node's Cloudflare tunnel; DNS records are created with the project.</p>
+    {{with $v.ZoneErr}}<div class="alert error small">{{.}}</div>{{end}}
+    <div class="form-grid">
+      {{template "wizard-host" (dict "Env" "dev" "Label" "Dev hostname" "Tunnel" $v.DevTunnel "Zones" $v.Zones "Form" $f)}}
+      {{template "wizard-host" (dict "Env" "prod" "Label" "Prod hostname" "Tunnel" $v.ProdTunnel "Zones" $v.Zones "Form" $f)}}
+    </div>
+    {{end}}
+    {{if not $v.Global}}<div class="alert warn small">Deployments are off for this instance (<a href="/settings#deployments">Settings</a>): the first version is built but not deployed.</div>
+    {{else if not $v.DevNodes}}<div class="alert warn small">No dev node yet: the first version is built but not deployed. <a href="/nodes/new">Add a dev node</a>.</div>{{end}}
+    <p class="hint">Picking a node turns deployments on: merges deploy to dev after a Claude Fable security review; prod deploys only on promote.</p>
+    {{/* Issue #153: the project's "Skip the security review" setting (Deploy tab), chosen up front. */}}
+    <label class="checkbox"><input type="checkbox" name="skip_review" {{if $f.Get "skip_review"}}checked{{end}}>
+      <span>Skip the security review <span class="hint">— every deployment goes out without Claude Fable's review (an agent's own dev deploys are still reviewed)</span></span></label>
+    {{/* Issue #154: chosen here because the first build runs right after the project is created. */}}
+    <label class="checkbox"><input type="checkbox" name="agent_downloads" {{if $f.Get "agent_downloads"}}checked{{end}}>
+      <span>Let the app builder and the Coder download files from the internet <span class="hint">— any public https address; every download is logged</span></span></label>
+  </section>
+  </div>
+
+  <div class="wizard-side">
+  <section class="card stack" id="wizard-plan">
+    <div class="card-head">
+      <h2>Requirements and decisions</h2>
+      {{if $v.Plan}}<span class="badge s-succeeded">planned</span>{{end}}
+    </div>
+    {{with $v.PlanError}}<div class="alert error small" role="alert">{{.}}</div>{{end}}
+    {{if $v.Plan}}{{$p := $v.Plan}}
+    <input type="hidden" name="plan" value="{{$f.Get "plan"}}">
+    <p>{{$p.Summary}}</p>
+    {{with $p.Requirements}}<ul class="small">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+    {{range $p.Questions}}{{$id := .ID}}{{$a := $f.Get .ID}}
+    <fieldset class="stack">
+      <legend>{{.Label}}{{if .Required}} *{{end}}</legend>
+      {{with .Help}}<p class="hint">{{.}}</p>{{end}}
+      {{if eq .Type "choice"}}
+        {{range .Options}}<label class="checkbox"><input type="radio" name="{{$id}}" value="{{.}}" {{if eq . $a}}checked{{end}}> <span>{{.}}</span></label>{{end}}
+        <label class="checkbox"><input type="radio" name="{{$id}}" value="__other" {{if eq $a "__other"}}checked{{end}}> <span>Other</span></label>
+        <input type="text" name="{{$id}}_other" aria-label="Other answer to: {{.Label}}" maxlength="500" value="{{$f.Get (printf "%s_other" $id)}}" placeholder="Your own answer (pick Other)">
+      {{else if eq .Type "yesno"}}
+        <label class="checkbox"><input type="radio" name="{{$id}}" value="yes" {{if eq $a "yes"}}checked{{end}}> <span>Yes</span></label>
+        <label class="checkbox"><input type="radio" name="{{$id}}" value="no" {{if eq $a "no"}}checked{{end}}> <span>No</span></label>
+      {{else if eq .Type "textarea"}}
+        <textarea name="{{$id}}" aria-label="{{.Label}}" maxlength="4000">{{$a}}</textarea>
+      {{else}}
+        <input type="text" name="{{$id}}" aria-label="{{.Label}}" maxlength="500" value="{{$a}}">
+      {{end}}
+      {{template "field-error" index $f.Errors $id}}
+    </fieldset>
+    {{else}}<p class="small muted">Nothing left to decide.</p>{{end}}
+    {{else}}
+    <p class="small muted">{{$v.Model}} works out what the first version needs and asks its open decisions here.</p>
+    {{end}}
+    <div class="actions">
+      {{if $v.CanPlan}}<button type="button" class="{{if $v.Plan}}secondary{{end}}" hx-post="/projects/new/plan" hx-target="#wizard" hx-swap="outerHTML">{{if $v.Plan}}Plan again with these answers{{else}}Plan with Claude{{end}}</button>
+      {{else}}<span class="small">No Anthropic API key is set: add one on the <a href="/settings">Settings</a> page, or use the <a href="/projects/new/basic">basic form</a>.</span>{{end}}
+      <span id="wizard-working" class="small muted htmx-indicator">Working… (planning takes up to a minute)</span>
+    </div>
+  </section>
+
+  {{if $v.Plan}}
+  <section class="card stack">
+    <h2>Confirm and build</h2>
+    <p class="small muted">Creates the project and starts its <em>Initial build</em>: {{$v.Builder}} writes the first version and merges it into dev (billed to the API key).</p>
+    <label class="checkbox"><input type="checkbox" name="confirm" value="yes" required {{if eq ($f.Get "confirm") "yes"}}checked{{end}}>
+      <span>The form is filled out correctly</span></label>
+    {{template "field-error" index $f.Errors "confirm"}}
+    <div class="actions"><button type="submit">Confirm and Build</button></div>
+  </section>
+  {{end}}
+  </div>
+</form>
+{{end}}
+
+{{/* A public port field of the wizard (issue #164): no default, checked against its node
+     when it changes, and Random picks a port free there. Data: dict Key, ID, Label, Hint, Form. */}}
+{{define "wizard-port"}}{{$f := .Form}}
+<div>
+  <label for="{{.ID}}">{{.Label}} <span class="hint">— {{.Hint}}</span></label>
+  <div class="port-input">
+    <input id="{{.ID}}" name="{{.Key}}" type="number" min="1" max="65535" value="{{$f.Get .Key}}" required placeholder="e.g. 8080"
+      hx-post="/projects/new/form" hx-trigger="change" hx-target="#wizard" hx-swap="outerHTML">
+    <button type="button" class="secondary small" hx-post="/projects/new/form" hx-vals='{"random_port": "{{.Key}}"}' hx-target="#wizard" hx-swap="outerHTML"
+      title="Pick a random port that is free on the node">Random</button>
+  </div>
+  {{template "field-error" index $f.Errors .Key}}
+</div>
+{{end}}
+
+{{/* A node picker of the wizard. Data: dict Key, Label, Nodes, Form. */}}
+{{define "wizard-node"}}{{$sel := .Form.Get .Key}}
+<div>
+  <label for="wz-{{.Key}}">{{.Label}} <span class="hint">(optional)</span></label>
+  <select id="wz-{{.Key}}" name="{{.Key}}" hx-post="/projects/new/form" hx-trigger="change" hx-target="#wizard" hx-swap="outerHTML">
+    <option value="">None (not deployed)</option>
+    {{range .Nodes}}<option value="{{.ID}}" {{if eq (printf "%d" .ID) $sel}}selected{{end}} {{if .Disabled}}disabled{{end}}>{{.Name}}{{with .Disabled}} ({{.}}){{end}}</option>{{end}}
+  </select>
+  {{template "field-error" index .Form.Errors .Key}}
+</div>
+{{end}}
+
+{{/* A tunnel hostname field of the wizard (issue #147). Data: dict Env, Label, Tunnel (wizardTunnelState), Zones, Form. */}}
+{{define "wizard-host"}}{{$f := .Form}}{{$env := .Env}}{{$t := .Tunnel}}
+<div>
+  <label for="wz-{{$env}}-host">{{.Label}}</label>
+  <div class="row">
+    <input id="wz-{{$env}}-host" name="{{$env}}_host" type="text" value="{{$f.Get (printf "%s_host" $env)}}" maxlength="200" spellcheck="false"
+      placeholder="name, or @" aria-describedby="wz-{{$env}}-host-state" {{if not $t.On}}disabled{{end}}>
+    <select name="{{$env}}_zone" aria-label="{{.Label}} domain" {{if not $t.On}}disabled{{end}}>
+      {{$zone := $f.Get (printf "%s_zone" $env)}}
+      {{range .Zones}}<option value="{{.}}" {{if eq . $zone}}selected{{end}}>.{{.}}</option>{{end}}
+    </select>
+  </div>
+  <p class="hint" id="wz-{{$env}}-host-state">
+    {{if not $t.Node}}Pick the {{$env}} node first.
+    {{else if $t.On}}Through the tunnel of {{$t.Node}}; @ is the domain itself.
+    {{else}}The tunnel of {{$t.Node}} is not on: turn it on on the node's Tunnels tab to route a hostname.{{end}}</p>
+  {{template "field-error" index $f.Errors (printf "%s_host" $env)}}
+</div>
+{{end}}

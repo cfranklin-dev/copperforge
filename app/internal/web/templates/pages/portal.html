@@ -1,0 +1,15 @@
+{{define "title"}}My tickets{{end}}
+{{define "content"}}
+<div class="page-head">
+  <h1>My tickets</h1>
+  {{if .Data.Projects}}<div class="actions"><a class="button" href="/portal/tickets/new">New ticket</a></div>{{end}}
+</div>
+{{if .Data.Projects}}
+<p class="muted small">Your projects: {{range $i, $p := .Data.Projects}}{{if $i}}, {{end}}<a href="/portal/tickets/new?project_id={{$p.ID}}">{{$p.Name}}</a>{{end}}</p>
+{{else}}
+<div class="alert warn">You do not have access to any project yet. Ask the administrator to add you to one.</div>
+{{end}}
+{{with .Data.Confirm}}<div class="alert small" id="portal-confirm">{{.}} resolved ticket{{if ne . 1}}s wait{{else}} waits{{end}} for you to check the fix. <a href="/portal?status=resolved">Show {{if eq . 1}}it{{else}}them{{end}}</a></div>{{end}}
+{{if .Data.Projects}}{{template "ticket-filters" .Data.Filters}}{{end}}
+{{template "ticket-table" (dict "Tickets" .Data.Tickets "Base" "/portal/tickets/" "ShowProject" true "ShowSubmitter" false "Changes" .Data.Changes "Empty" .Data.Empty)}}
+{{end}}

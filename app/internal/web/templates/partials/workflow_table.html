@@ -1,0 +1,24 @@
+{{define "workflow-table"}}
+{{if .}}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Workflow</th><th>Project</th><th class="num">Steps</th><th>Last run</th><th></th></tr></thead>
+  <tbody>
+  {{range .}}
+  <tr>
+    <td><a href="/workflows/{{.ID}}">{{.Name}}</a>{{if .IsGlobal}} <span class="badge" title="Shared by every project">built-in</span>{{end}}{{if .Disabled}} <span class="badge s-canceled">disabled</span>{{end}}{{with .Description}}<div class="muted small">{{truncate 100 .}}</div>{{end}}</td>
+    <td><a href="/projects/{{.ProjectID}}">{{.ProjectName}}</a></td>
+    <td class="num">{{.StepCount}}</td>
+    <td>{{if .LastRunID}}<a href="/runs/{{.LastRunID}}">#{{.LastRunID}}</a> {{template "status" .LastRunStatus}} <span class="muted small">{{template "time" .LastRunAt}}</span>{{else}}<span class="muted">never</span>{{end}}</td>
+    <td class="num"><form method="post" action="/workflows/{{.ID}}/clone">
+      <button class="secondary small" type="submit" title="Copy this workflow with its steps and variables">Clone</button>
+    </form></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}{{template "empty-card" (dict "Text" "No workflows yet. A workflow chains agents into a pipeline, for example plan, implement, then review."
+  "Href" "/workflows/new" "Label" "Create a workflow")}}
+{{end}}
+{{end}}

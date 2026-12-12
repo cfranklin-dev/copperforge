@@ -1,0 +1,93 @@
+# Copperforge (formerly AgentFlow), run with:
+#   cp docker/.env.example docker/.env   # then edit it
+#   docker compose -f docker/compose.yaml up -d --build
+name: agentflow
+
+services:
+  agentflow:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: agentflow:latest
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      AGENTFLOW_ADDR: ":8080"
+      AGENTFLOW_DATA_DIR: /data
+    ports:
+      # Bind to loopback by default; the reverse proxy on the host forwards to it.
+      # Set AGENTFLOW_BIND_ADDR=0.0.0.0 in .env for LAN access or a proxy on
+      # another machine (scripts/install.sh asks).
+      - "${AGENTFLOW_BIND_ADDR:-127.0.0.1}:${AGENTFLOW_PORT:-8080}:8080"
+    volumes:
+      - agentflow-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Runner: the only service with access to Docker. It builds the coppersmith
+  # node agent in a short-lived container when you add a node. Off unless the
+  # "sandbox" profile (a legacy name) is active: set COMPOSE_PROFILES=sandbox,
+  # AGENTFLOW_RUNNER_URL, AGENTFLOW_RUNNER_TOKEN and AGENTFLOW_DOCKER_GID in
+  # docker/.env (see docs/deployment.md). Access to the Docker socket is
+  # root-equivalent on the host; a rootless daemon's socket narrows that.
+  runner:
+    profiles: ["sandbox"]
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    # Same build as agentflow (shared layer cache), but its own tag: two
+    # services building one tag at once collide ("image already exists").
+    image: agentflow-runner:latest
+    command: ["runner"]
+    restart: unless-stopped
+    environment:
+      AGENTFLOW_ADDR: ":8090"
+      AGENTFLOW_RUNNER_TOKEN: ${AGENTFLOW_RUNNER_TOKEN:-}
+      AGENTFLOW_RUNNER_NETWORK: copperforge-sandbox
+      AGENTFLOW_RUNNER_MAX_SANDBOXES: ${AGENTFLOW_RUNNER_MAX_SANDBOXES:-4}
+      AGENTFLOW_RUNNER_CPUS: ${AGENTFLOW_RUNNER_CPUS:-2}
+      AGENTFLOW_RUNNER_MEMORY_MB: ${AGENTFLOW_RUNNER_MEMORY_MB:-2048}
+      AGENTFLOW_RUNNER_PIDS: ${AGENTFLOW_RUNNER_PIDS:-512}
+      AGENTFLOW_LOG_LEVEL: ${AGENTFLOW_LOG_LEVEL:-info}
+    group_add:
+      # The group that owns the Docker socket: stat -c %g /var/run/docker.sock
+      - "${AGENTFLOW_DOCKER_GID:-0}"
+    volumes:
+      # Rootless Docker: /run/user/<uid>/docker.sock
+      - ${AGENTFLOW_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+    networks:
+      - default
+      - sandbox
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  agentflow-data:
+
+networks:
+  # Sandboxes join this network; only the runner shares it, to proxy HTTP
+  # to their dev servers.
+  sandbox:
+    name: copperforge-sandbox

@@ -1,0 +1,60 @@
+{{/* An event's kind as a badge toned by its level. Data: store.Event. */}}
+{{define "event-badge"}}<span class="badge {{if eq .Level "error"}}s-failed{{else if eq .Level "warn"}}s-awaiting_approval{{else}}s-canceled{{end}}">{{.Kind}}</span>{{end}}
+
+{{/* Who acted on an event, or "automatic". Data: store.Event. */}}
+{{define "event-actor"}}{{with .Actor}}{{.}}{{else}}<span class="muted" title="Done by Copperforge itself: the run engine, a webhook or a schedule">automatic</span>{{end}}{{end}}
+
+{{/* Event log table (activity page, project Logs tab). Data: []store.Event. */}}
+{{define "event-list"}}
+{{if .}}
+<div class="table-wrap">
+<table>
+  <tbody>
+  {{range .}}
+  <tr>
+    <td class="small">{{template "time" .CreatedAt}}</td>
+    <td>{{template "event-badge" .}}</td>
+    <td>{{.Message}}{{with .RunID}} <a class="small" href="/runs/{{.}}">run #{{.}}</a>{{end}}</td>
+    <td class="small">{{template "event-actor" .}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}<p class="muted">No activity yet.</p>{{end}}
+{{end}}
+
+{{/* Two-column event list for narrow spots such as the dashboard (issue #133):
+     message with time and actor under it, then the kind badge. Data: []store.Event. */}}
+{{define "event-list-compact"}}
+{{if .}}
+<div class="table-wrap">
+<table>
+  <tbody>
+  {{range .}}
+  <tr>
+    <td>{{.Message}}{{with .RunID}} <a class="small" href="/runs/{{.}}">run #{{.}}</a>{{end}}
+      <div class="muted small">{{template "time" .CreatedAt}} · {{template "event-actor" .}}</div></td>
+    <td class="num">{{template "event-badge" .}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}<p class="muted">No activity yet.</p>{{end}}
+{{end}}
+
+{{/* "Acted by" filter (issue #96). Data: dict Action (form target),
+     Level, Filter (actorFilter). */}}
+{{define "actor-filter"}}{{$f := .Filter}}
+<form class="row small" method="get" action="{{.Action}}">
+  {{with .Level}}<input type="hidden" name="level" value="{{.}}">{{end}}
+  <label for="actor-filter" class="muted">Acted by</label>
+  <select id="actor-filter" name="actor">
+    <option value="" {{if eq $f.Actor ""}}selected{{end}}>Anyone</option>
+    <option value="system" {{if eq $f.Actor "system"}}selected{{end}}>Automatic (engine, webhooks, schedules)</option>
+    {{range $f.Actors}}<option value="{{.Key}}" {{if eq $f.Actor .Key}}selected{{end}}>{{.Label}}</option>{{end}}
+  </select>
+  <button type="submit" class="secondary small">Filter</button>
+</form>
+{{end}}

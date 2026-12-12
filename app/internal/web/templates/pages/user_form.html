@@ -1,0 +1,40 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{$f := .Data}}{{$x := $f.Extra}}
+<div class="page-head"><h1>{{.Title}}</h1></div>
+<form class="card stack" method="post" action="{{if $x.ID}}/users/{{$x.ID}}{{else}}/users{{end}}">
+  <div class="form-grid">
+    <div>
+      <label for="username">User name</label>
+      <input id="username" name="username" type="text" value="{{$f.Get "username"}}" required maxlength="64" autocomplete="off" spellcheck="false" autofocus>
+      {{template "field-error" index $f.Errors "username"}}
+    </div>
+    <div>
+      <label for="display_name">Display name <span class="hint">(optional)</span></label>
+      <input id="display_name" name="display_name" type="text" value="{{$f.Get "display_name"}}" maxlength="100">
+      {{template "field-error" index $f.Errors "display_name"}}
+    </div>
+    <div>
+      <label for="password">{{if $x.ID}}New password <span class="hint">(blank keeps it)</span>{{else}}Password{{end}}</label>
+      <input id="password" name="password" type="password" autocomplete="new-password" minlength="10" maxlength="72" {{if not $x.ID}}required{{end}}>
+      {{template "field-error" index $f.Errors "password"}}
+    </div>
+  </div>
+  <div>
+    <label class="checkbox"><input type="checkbox" name="admin" {{if eq ($f.Get "admin") "on"}}checked{{end}}>
+      <span>Administrator <span class="hint">(full access; needs a 12+ character password; signs the user out)</span></span></label>
+    {{template "field-error" index $f.Errors "admin"}}
+  </div>
+  <fieldset>
+    <legend>Projects this user may submit tickets for <span class="hint">(portal users only)</span></legend>
+    {{range $x.Projects}}
+    <label class="checkbox"><input type="checkbox" name="project" value="{{.ID}}" {{if index $x.Selected .ID}}checked{{end}}> {{.Name}}</label>
+    {{else}}<p class="muted small">No projects yet.</p>{{end}}
+    {{template "field-error" index $f.Errors "project"}}
+  </fieldset>
+  <div class="actions">
+    <button type="submit">Save user</button>
+    <a class="button secondary" href="/users">Cancel</a>
+  </div>
+</form>
+{{end}}

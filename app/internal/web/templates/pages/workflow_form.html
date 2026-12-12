@@ -1,0 +1,51 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{$f := .Data}}{{$x := $f.Extra}}
+<div class="page-head"><h1>{{.Title}}</h1></div>
+<form class="card stack" method="post" action="{{if $x.ID}}/workflows/{{$x.ID}}{{else}}/workflows{{end}}">
+  {{if $x.Global}}
+  <p class="small muted">Built-in workflow: only the spend cap per run can change here.</p>
+  {{else}}
+  <div class="form-grid">
+    <div>
+      <label for="project_id">Project</label>
+      <select id="project_id" name="project_id" required>
+        <option value="">Choose…</option>
+        {{range $x.Projects}}<option value="{{.ID}}" {{if eq (printf "%d" .ID) ($f.Get "project_id")}}selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+      {{template "field-error" index $f.Errors "project_id"}}
+    </div>
+    <div>
+      <label for="name">Name</label>
+      <input id="name" name="name" type="text" value="{{$f.Get "name"}}" required maxlength="100" placeholder="Feature delivery">
+      {{template "field-error" index $f.Errors "name"}}
+    </div>
+  </div>
+  <div>
+    <label for="description">Description</label>
+    <textarea id="description" name="description" maxlength="2000">{{$f.Get "description"}}</textarea>
+  </div>
+  {{end}}
+  <div>
+    <label for="cost_cap">Spend cap per run in US dollars <span class="hint">(optional, list price)</span></label>
+    <input id="cost_cap" name="cost_cap" inputmode="decimal" value="{{$f.Get "cost_cap"}}" placeholder="5.00" maxlength="12">
+    {{template "field-error" index $f.Errors "cost_cap"}}
+  </div>
+  {{if $x.Blueprints}}
+  <fieldset class="stack">
+    <legend>Start from</legend>
+    {{range $x.Blueprints}}
+    <label class="checkbox">
+      <input type="radio" name="blueprint" value="{{.Key}}" {{if eq .Key ($f.Get "blueprint")}}checked{{end}}>
+      <span><strong>{{.Name}}</strong> <span class="muted small">— {{.Description}}</span></span>
+    </label>
+    {{end}}
+    {{template "field-error" index $f.Errors "blueprint"}}
+  </fieldset>
+  {{end}}
+  <div class="actions">
+    <button type="submit">Save workflow</button>
+    <a class="button secondary" href="{{if $x.ID}}/workflows/{{$x.ID}}{{else}}/workflows{{end}}">Cancel</a>
+  </div>
+</form>
+{{end}}

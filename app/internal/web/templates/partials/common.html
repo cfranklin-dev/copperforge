@@ -1,0 +1,107 @@
+{{/* Shared building blocks (issue #110). Partials load into every page,
+     so define names must be unique across templates/. See the agentflow
+     skill's references/templates.md for the markup conventions. */}}
+
+{{define "status"}}<span class="badge s-{{.}}">{{statusLabel .}}</span>{{end}}
+
+{{define "field-error"}}{{with .}}<div class="field-error">{{.}}</div>{{end}}{{end}}
+
+{{define "time"}}{{if .}}<time datetime="{{isoTime .}}" title="{{fmtTime .}}">{{ago .}}</time>{{else}}<span class="muted">—</span>{{end}}{{end}}
+
+{{/* Token counts of a run, step, chat reply or the dashboard. Data: any
+     value with InputTokens, CacheReadTokens, CacheWriteTokens, OutputTokens. */}}
+{{define "token-usage"}}{{num .InputTokens}} in
+  {{- if .CacheReadTokens}} · {{num .CacheReadTokens}} cache read{{end}}
+  {{- if .CacheWriteTokens}} · {{num .CacheWriteTokens}} cache write{{end}} / {{num .OutputTokens}} out{{end}}
+
+{{/* A cost table cell's content. Data: an llm cost (USD, UnpricedTokens). */}}
+{{define "cost-cell"}}{{costMoney .USD}}{{if .UnpricedTokens}}<div class="small muted">+{{costTokens .UnpricedTokens}} unpriced tokens</div>{{end}}{{end}}
+
+{{/* Copies the text of the element the selector names. */}}
+{{define "copy-button"}}<button type="button" class="secondary small"
+  _="on click call navigator.clipboard.writeText({{.}}'s textContent) then put 'Copied' into me then wait 2s then put 'Copy' into me">Copy</button>{{end}}
+
+{{/* The result of a "Test …" button (settings and project notifications). */}}
+{{define "result-alert"}}<div class="alert {{if .OK}}ok{{else}}error{{end}}">{{.Message}}</div>{{end}}
+
+{{/* Empty state of a top-level list. Data: dict Text, Href, Label and
+     optionally Href2, Label2 for a secondary action. */}}
+{{define "empty-card"}}
+<div class="card">
+  <p>{{.Text}}</p>
+  <div class="actions">{{with .Href}}<a class="button" href="{{.}}">{{$.Label}}</a>{{end}}{{with .Href2}}<a class="button secondary" href="{{.}}">{{$.Label2}}</a>{{end}}</div>
+</div>
+{{end}}
+
+{{/* A commit ID that opens the commit popup (issue #107) on the Branches
+     tab; a plain link to the commit page without JavaScript. Data: dict P
+     (project ID), H (hash), and Inside (already in the popup: only swap
+     its body) with an optional Title. */}}
+{{define "commit-link"}}<a href="/projects/{{.P}}/commits/{{.H}}" class="commit-link" hx-get="/projects/{{.P}}/commits/{{.H}}" hx-target="#commit-diff-body" hx-swap="innerHTML"
+  {{- if not .Inside}} _="on click put '<p class=&quot;muted small&quot;>Loading the commit…</p>' into #commit-diff-body then call #commit-diff.showModal()"{{end}}
+  title="{{with .Title}}{{.}}{{else}}Show the diff of {{.H}}{{end}}"><code>{{short .H}}</code></a>{{end}}
+
+{{/* Diff helpers for run diffs, conflict sides and commit diffs. Data: a
+     gitrepo diff (Adds, Dels, Note, Lines, Truncated). Each line span is a
+     block (app.css) and ends with its own newline inside the span, so copied
+     text keeps its line breaks; never put a newline between the spans (it
+     renders as a blank line). */}}
+{{define "diff-stat"}}<span class="diff-add">+{{.Adds}}</span> <span class="diff-del">−{{.Dels}}</span>{{end}}
+{{define "diff-body"}}
+{{- with .Note}}<p class="small muted">{{.}}</p>{{end}}
+{{- if .Lines}}<pre class="diff">{{range .Lines}}<span class="diff-{{.Kind}}">{{.Text}}
+</span>{{end}}</pre>{{if .Truncated}}<p class="small muted">Diff cut at {{len .Lines}} lines.</p>{{end}}{{end}}
+{{- end}}
+
+{{/* Level links of an event log. Data: dict Base (path), Level, Actor. */}}
+{{define "level-filter"}}
+<nav class="row small" aria-label="Filter by level">
+  {{range $l := levels}}<a href="{{$.Base}}?level={{$l.Key}}{{with $.Actor}}&actor={{.}}{{end}}" {{if eq $l.Key $.Level}}aria-current="page" class="badge"{{end}}>{{$l.Label}}</a>
+  {{end}}
+</nav>
+{{end}}
+
+{{/* Inputs for a workflow's variables (start run, schedule, rerun). Data:
+     dict Vars, Prefix (input id prefix), Form (values; nil = defaults) and
+     Desc (show descriptions). */}}
+{{define "var-inputs"}}
+<div class="form-grid">
+  {{range .Vars}}{{$val := ""}}{{if $.Form}}{{$val = $.Form.Get (printf "var.%s" .Name)}}{{else}}{{$val = .Default}}{{end}}
+  <div>
+    <label for="{{$.Prefix}}-{{.Name}}"><code>{{.Name}}</code>{{if $.Desc}}{{with .Description}} <span class="hint">— {{.}}</span>{{end}}{{end}}</label>
+    {{if .Choices}}<select id="{{$.Prefix}}-{{.Name}}" name="var.{{.Name}}">{{range .Choices}}<option value="{{.}}" {{if eq . $val}}selected{{end}}>{{.}}</option>{{end}}</select>
+    {{else}}<input id="{{$.Prefix}}-{{.Name}}" name="var.{{.Name}}" type="text" value="{{$val}}" maxlength="20000">{{end}}
+  </div>
+  {{end}}
+</div>
+{{end}}
+
+{{/* A list of runs (Runs page, project Logs tab). Data: dict Runs,
+     Project (show the project column) and Tokens (show token totals). */}}
+{{define "run-table"}}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Run</th><th>Workflow</th><th>Status</th><th>Trigger</th><th>Started</th><th>Duration</th>{{if .Tokens}}<th class="num">Tokens</th>{{end}}</tr></thead>
+  <tbody>
+  {{range .Runs}}
+  <tr>
+    <td><a href="/runs/{{.ID}}">#{{.ID}}</a></td>
+    <td><a href="/workflows/{{.WorkflowID}}">{{.WorkflowName}}</a>{{if $.Project}}<div class="muted small">{{.ProjectName}}</div>{{end}}
+      {{- with .Input}}<div class="small">{{truncate 80 (firstLine .)}}</div>{{end}}</td>
+    <td>{{template "status" .Status}}</td>
+    <td>{{.Trigger}}{{if .RerunOf}} <span class="small muted">rerun</span>{{end}}</td>
+    <td>{{template "time" .CreatedAt}}</td>
+    <td>{{if .StartedAt}}{{duration .StartedAt .FinishedAt}}{{end}}</td>
+    {{if $.Tokens}}<td class="num">{{num (add64 .TotalInput .OutputTokens)}}</td>{{end}}
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{end}}
+
+{{/* One branch's side of a conflicting file (run conflict popup, prod conflict page). Data: dict Name, Side. */}}
+{{define "conflict-side"}}
+<div><p class="small"><strong>{{.Name}}</strong> {{if .Side.Deleted}}<span class="badge s-failed">deleted</span>{{else}}{{template "diff-stat" .Side}}{{end}}</p>
+  {{template "diff-body" .Side}}</div>
+{{end}}

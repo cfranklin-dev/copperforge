@@ -1,0 +1,33 @@
+{{/* Notification target fields (issue #91), shared by the settings page and
+     the project Workflows tab. Data is a notifyView. URL and token are
+     write-only: the form shows only whether they are saved. */}}
+{{define "notify-fields"}}{{$v := .}}{{$id := printf "n%d" $v.ProjectID}}
+<div class="form-grid">
+  <div>
+    <label for="{{$id}}-kind">Service</label>
+    <select id="{{$id}}-kind" name="kind">
+      <option value="webhook" {{if eq $v.Kind "webhook"}}selected{{end}}>JSON webhook (Slack, Discord, Matrix bridges, …)</option>
+      <option value="ntfy" {{if eq $v.Kind "ntfy"}}selected{{end}}>ntfy</option>
+      <option value="gotify" {{if eq $v.Kind "gotify"}}selected{{end}}>Gotify</option>
+    </select>
+    {{template "field-error" index $v.Errors "kind"}}
+  </div>
+  <div>
+    <label for="{{$id}}-url">Address <span class="hint">({{if $v.URLSet}}saved{{with $v.Host}} for {{.}}{{end}}; leave blank to keep{{else}}webhook URL, ntfy topic URL or Gotify server{{end}})</span></label>
+    <input id="{{$id}}-url" name="url" type="url" autocomplete="off" spellcheck="false" maxlength="2000" placeholder="https://ntfy.sh/my-topic">
+    {{template "field-error" index $v.Errors "url"}}
+  </div>
+  <div>
+    <label for="{{$id}}-token">Token <span class="hint">({{if $v.TokenSet}}saved; leave blank to keep{{else}}Gotify app token, or optional ntfy/webhook bearer token{{end}})</span></label>
+    <input id="{{$id}}-token" name="token" type="password" autocomplete="off" maxlength="500">
+    {{template "field-error" index $v.Errors "token"}}
+    {{if $v.TokenSet}}<label class="checkbox small"><input type="checkbox" name="clear_token"> Remove the saved token</label>{{end}}
+  </div>
+</div>
+<fieldset class="row small">
+  <legend>Notify when a run</legend>
+  {{range $v.EventList}}<label class="checkbox"><input type="checkbox" name="event.{{.}}" {{if index $v.Events .}}checked{{end}}>
+    {{if eq . "run.awaiting_approval"}}is waiting for approval{{else if eq . "run.failed"}}failed{{else}}succeeded{{end}}</label>{{end}}
+</fieldset>
+{{template "field-error" index $v.Errors "events"}}
+{{end}}

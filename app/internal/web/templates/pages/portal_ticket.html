@@ -1,0 +1,14 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{$t := .Data.Ticket}}
+<div class="page-head">
+  <h1>#{{$t.ID}} {{$t.Title}}</h1>
+  <div class="actions"><a class="button secondary" href="/portal">My tickets</a></div>
+</div>
+{{template "ticket-scope" (dict "Ticket" $t "Scope" .Data.Scope "Change" .Data.ScopeChange "Admin" false "Form" .Data.DeclineForm "CSRF" .CSRF)}}
+{{template "ticket-questions" (dict "Ticket" $t "Questions" .Data.Questions "Form" .Data.AnswerForm "CanAnswer" .Data.CanAnswer "Admin" false "CSRF" .CSRF "Action" (printf "/portal/tickets/%d/answers" $t.ID))}}
+{{template "ticket-confirm" (dict "Ticket" $t "Due" .Data.CloseDue "Admin" false "Form" .Data.ConfirmForm "CSRF" .CSRF "Action" (printf "/portal/tickets/%d/confirm" $t.ID))}}
+{{template "ticket-work" (dict "Data" .Data.Work)}}
+{{template "ticket-change" (dict "Change" .Data.Change "Admin" false)}}
+{{template "ticket-body" (dict "Ticket" $t "Comments" .Data.Comments "Form" .Data.Form "CSRF" .CSRF "Action" (printf "/portal/tickets/%d/comments" $t.ID) "Images" .Data.Images "ImageBase" (printf "/portal/tickets/%d/images/" $t.ID))}}
+{{end}}

@@ -1,0 +1,39 @@
+{{define "title"}}Agents{{end}}
+{{define "content"}}
+<div class="page-head">
+  <h1>Agents</h1>
+  <div class="actions"><a class="button" href="/agents/new">New agent</a></div>
+</div>
+{{if .Data}}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Name</th><th>Model</th><th>Effort</th><th class="num">Max tokens</th><th class="num">Used by</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data}}
+  <tr>
+    <td><a href="/agents/{{.ID}}/edit">{{.Name}}</a>
+      {{- if .IsBuiltin}} <span class="badge" title="Built-in: the prompt is fixed; the model and effort can be changed">built-in</span>{{end}}
+      {{- if .ChatEnabled}} <span class="badge" title="Available on the Chat page">chat</span>{{end}}
+      {{- if .SkipBasePrompt}} <span class="badge" title="Ignores the built-in base prompt">no base prompt</span>{{end}}
+      {{- with .Role}}<div class="muted small">{{.}}</div>{{end}}</td>
+    <td><code>{{.Model}}</code></td>
+    <td>{{.Effort}}</td>
+    <td class="num">{{num .MaxTokens}}</td>
+    <td class="num">{{.StepCount}} step{{if ne .StepCount 1}}s{{end}}</td>
+    <td class="num"><div class="actions">
+      <form method="post" action="/agents/{{.ID}}/clone">
+        <button class="secondary small" type="submit" title="Create a copy of this agent">Clone</button>
+      </form>
+      {{if not .IsBuiltin}}<form method="post" action="/agents/{{.ID}}/delete" hx-confirm="Delete agent &quot;{{.Name}}&quot;?">
+        <button class="danger small" type="submit" {{if .StepCount}}disabled title="In use by workflow steps"{{end}}>Delete</button>
+      </form>{{end}}
+    </div></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}{{template "empty-card" (dict "Text" "No agents. An agent is a Claude configuration (model, effort, system prompt) that workflow steps use."
+  "Href" "/agents/new" "Label" "Create an agent")}}
+{{end}}
+{{end}}

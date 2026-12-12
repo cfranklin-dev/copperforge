@@ -1,0 +1,25 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{/* A recorded shell session (issue #126 phase 3): its output with terminal
+     escape codes removed. */}}
+{{$d := .Data}}{{$n := $d.Node}}{{$sh := $d.Shell}}
+<div class="page-head">
+  <div><h1>Shell #{{$sh.ID}}</h1><div class="muted small"><a href="/nodes/{{$n.ID}}/shell">{{$n.Name}}</a> · {{$sh.Actor}} · {{template "time" $sh.OpenedAt}}</div></div>
+  {{if $sh.ClosedAt}}<div class="actions">
+    <form method="post" action="/nodes/{{$n.ID}}/shell/{{$sh.ID}}/delete"
+      hx-confirm="Delete this recorded shell session? Its output is gone for good; the deletion is logged.">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <button class="danger" type="submit">Delete</button>
+    </form>
+  </div>{{end}}
+</div>
+<section class="card stack">
+  <dl class="kv small">
+    <dt>Opened by</dt><dd>{{$sh.Actor}}</dd>
+    <dt>Duration</dt><dd>{{$sh.Duration}}</dd>
+    <dt>Ended</dt><dd>{{$sh.Reason}}</dd>
+    <dt>Output</dt><dd>{{size $sh.Bytes}}{{if $sh.Truncated}} (only the last {{size (len64 $sh.Transcript)}} are kept){{end}}</dd>
+  </dl>
+  <pre class="transcript">{{$d.Text}}</pre>
+</section>
+{{end}}

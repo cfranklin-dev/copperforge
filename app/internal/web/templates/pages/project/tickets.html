@@ -1,0 +1,30 @@
+{{/* Tickets tab (issues #30, #34, #106): ticket triggers, then the
+     project's tickets. */}}
+{{define "project-tab-tickets"}}{{$d := .Data}}{{$p := $d.Project}}
+<div class="toolbar"><a class="button secondary small" href="/users/new?project_id={{$p.ID}}">Add portal user</a></div>
+<section class="card stack" id="ticket-triggers">
+  <div class="card-head"><h2>Automatic workflows</h2></div>
+  {{if $d.Workflows}}
+  <form method="post" action="/projects/{{$p.ID}}/ticket-triggers" class="stack">
+    <div class="form-grid">
+      {{range $t := $d.TicketTriggers}}
+      <label>{{$t.Type}}
+        <select name="workflow_{{$t.Type}}">
+          <option value="">No workflow</option>
+          {{range $d.Workflows}}<option value="{{.ID}}"{{if eq .ID $t.WorkflowID}} selected{{end}}>{{.Name}}{{if .Disabled}} (disabled){{end}}</option>{{end}}
+        </select>
+      </label>
+      {{end}}
+    </div>
+    <label class="checkbox"><input type="checkbox" name="interpreter" value="1"{{if $p.TicketInterpreter}} checked{{end}}>
+      <span>Ask for missing information first <span class="hint">(a Claude API call for each ticket that starts a workflow)</span></span></label>
+    <label class="checkbox"><input type="checkbox" name="scope_check" value="1"{{if $p.ScopeCheck}} checked{{end}}>
+      <span>Hold tickets that go against the project context <span class="hint">(an administrator decides before work starts; a Claude API call for each ticket that starts a workflow)</span></span></label>
+    <div class="actions"><button type="submit" class="small">Save triggers</button></div>
+  </form>
+  {{else}}<p class="muted small">This project has no workflows yet. <a href="/workflows/new?project_id={{$p.ID}}">Create one</a> first.</p>{{end}}
+</section>
+{{template "ticket-filters" $d.Tickets.Filters}}
+{{template "ticket-table" (dict "Tickets" $d.Tickets.Tickets "Base" "/tickets/" "ShowProject" false "ShowSubmitter" true
+  "Empty" "No tickets match. Users with access to this project submit tickets from the portal at /portal.")}}
+{{end}}

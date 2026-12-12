@@ -1,0 +1,90 @@
+{{/* Cost tab (issues #92, #104): list-price estimates of the project's model use,
+     and the project spend cap (moved here from the Workflows tab, issue #135). */}}
+{{define "project-tab-cost"}}{{$p := .Data.Project}}{{$c := .Data.Cost}}
+<p class="small muted">List-price estimates from stored token counts; analysis, autofill and ticket drafts are not counted. The bill can differ.</p>
+{{- /* Reloads itself when the spend cap card saves, since the period tile follows the cap. */}}
+<div class="grid" id="cost-totals" hx-get="/projects/{{$p.ID}}/cost" hx-trigger="spend-saved from:body" hx-select="#cost-totals" hx-target="this" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap">
+  <div class="card"><div class="muted small">All time</div><div class="stat">{{costMoney $c.Total.USD}}</div>
+    <div class="small muted">runs {{costMoney $c.Runs.USD}} · chat {{costMoney $c.Chat.USD}}{{if or $c.Interpreter.USD $c.Interpreter.UnpricedTokens}} · ticket questions {{costMoney $c.Interpreter.USD}}{{end}}{{if or $c.Summaries.USD $c.Summaries.UnpricedTokens}} · commit summaries {{costMoney $c.Summaries.USD}}{{end}}{{if or $c.Reviews.USD $c.Reviews.UnpricedTokens}} · deployment reviews and troubleshooting {{costMoney $c.Reviews.USD}}{{end}}</div></div>
+  <div class="card"><div class="muted small">Runs {{$c.PeriodLabel}} (UTC)</div><div class="stat">{{costMoney $c.Period.USD}}</div>
+    <div class="small muted">{{if $c.Cap}}of the {{money $c.Cap}} spend cap{{else}}no spend cap (<a href="#project-spend">set one below</a>){{end}}</div></div>
+  <div class="card"><div class="muted small">Runs with usage</div><div class="stat">{{$c.RunCount}}</div>
+    <div class="small muted">{{$c.TicketCount}} started by tickets</div></div>
+</div>
+{{with $c.Total}}{{if .UnpricedTokens}}<p class="alert small" id="cost-unpriced">{{template "cost-unpriced" .}}</p>{{end}}{{end}}
+<div class="two-col">
+{{template "project-spend" (dict "Data" .Data.Spend)}}
+<section class="card">
+  <h2>Most expensive tickets</h2>
+  {{if $c.TopTickets}}
+  <div class="table-wrap">
+  <table class="compact">
+    <thead><tr><th>Ticket</th><th class="num">Runs</th><th class="num">Cost</th></tr></thead>
+    <tbody>
+    {{range $c.TopTickets}}
+    <tr>
+      <td><a href="/tickets/{{.TicketID}}">#{{.TicketID}} {{truncate 100 .Title}}</a></td>
+      <td class="num">{{.Runs}}</td>
+      <td class="num">{{template "cost-cell" .Cost}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}<p class="muted">No ticket-started runs have used a model yet.</p>{{end}}
+</section>
+</div>
+<section class="card">
+  <h2>Most expensive runs</h2>
+  {{if $c.TopRuns}}
+  <div class="table-wrap">
+  <table class="compact">
+    <thead><tr><th>Run</th><th>Workflow</th><th>Trigger</th><th>Status</th><th>Started</th><th class="num">Model calls</th><th class="num">Cost</th></tr></thead>
+    <tbody>
+    {{range $c.TopRuns}}
+    <tr>
+      <td><a href="/runs/{{.RunID}}">#{{.RunID}}</a></td>
+      <td><a href="/workflows/{{.WorkflowID}}">{{.WorkflowName}}</a>{{if .TicketID}}<div class="small"><a href="/tickets/{{.TicketID}}">ticket #{{.TicketID}}</a> {{truncate 60 .TicketTitle}}</div>{{end}}</td>
+      <td>{{.Trigger}}</td>
+      <td>{{template "status" .Status}}</td>
+      <td>{{template "time" .CreatedAt}}</td>
+      <td class="num">{{.Calls}}</td>
+      <td class="num">{{template "cost-cell" .Cost}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}<p class="muted">No run of this project has used a model yet.</p>{{end}}
+</section>
+{{end}}
+
+{{/* Usage the Cost tab could not price (issue #104). */}}
+{{define "cost-unpriced"}}Not counted: {{costTokens .UnpricedTokens}} tokens{{if .UnpricedCalls}} in {{.UnpricedCalls}} model call{{if ne .UnpricedCalls 1}}s{{end}}{{end}} on models without a known price ({{range $i, $m := .UnpricedModels}}{{if $i}}, {{end}}<code>{{$m}}</code>{{end}}).{{end}}
+
+{{/* Project spend cap (issue #92). */}}
+{{define "project-spend"}}{{$v := .Data}}{{$f := $v.Form}}
+<form class="card stack" id="project-spend" hx-post="/projects/{{$v.ProjectID}}/cost-cap" hx-target="#project-spend" hx-swap="outerHTML">
+  <div class="card-head">
+    <h2>Spend cap</h2>
+    {{if $v.Cap}}<span class="badge">{{money $v.Spent}} of {{money $v.Cap}} {{if eq $v.Period "day"}}today{{else}}this month{{end}}</span>{{end}}
+  </div>
+  {{with $v.Message}}<div class="alert ok small">{{.}}</div>{{end}}
+  <p class="small muted">At list price; when reached, runs stop with "budget exceeded". This period so far: {{money $v.Spent}}.</p>
+  <div class="form-grid">
+    <div>
+      <label for="spend-cap-{{$v.ProjectID}}">Cap in US dollars <span class="hint">(blank = none)</span></label>
+      <input id="spend-cap-{{$v.ProjectID}}" name="cost_cap" inputmode="decimal" value="{{$f.Get "cost_cap"}}" placeholder="50.00" maxlength="12">
+      {{template "field-error" index $f.Errors "cost_cap"}}
+    </div>
+    <div>
+      <label for="spend-period-{{$v.ProjectID}}">Per</label>
+      <select id="spend-period-{{$v.ProjectID}}" name="period">
+        <option value="month" {{if ne ($f.Get "period") "day"}}selected{{end}}>calendar month (UTC)</option>
+        <option value="day" {{if eq ($f.Get "period") "day"}}selected{{end}}>day (UTC)</option>
+      </select>
+    </div>
+  </div>
+  <div class="actions"><button type="submit">Save cap</button></div>
+</form>
+{{end}}

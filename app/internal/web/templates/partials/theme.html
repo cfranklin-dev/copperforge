@@ -1,0 +1,17 @@
+{{/* The theme choices with a Save button (issue #175). The colours are SVG
+     fill attributes: the CSP forbids style attributes.
+     Data: dict P (themePicker), CSRF. */}}
+{{define "theme-picker"}}
+<form class="stack" method="post" action="/theme" hx-boost="false">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <div class="theme-options" role="radiogroup" aria-label="Theme">
+    {{range .P.Options}}<label class="checkbox"><input type="radio" name="theme" value="{{.Key}}" {{if .Current}}checked{{end}}>
+      <svg class="swatches" viewBox="0 0 80 16" width="80" height="16" aria-hidden="true" focusable="false">
+        {{- range .Swatches}}<rect x="{{.X}}" width="16" height="16" fill="{{.Color}}"/>{{end -}}
+      </svg>
+      <span>{{.Name}}</span></label>
+    {{end}}
+  </div>
+  <div class="actions"><button type="submit">Use this theme</button></div>
+</form>
+{{end}}

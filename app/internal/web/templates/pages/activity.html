@@ -1,0 +1,18 @@
+{{define "title"}}Activity{{end}}
+{{define "content"}}
+{{$d := .Data}}{{$q := $d.Filter.Actor}}
+<div class="page-head">
+  <h1>Activity</h1>
+  <div class="actions">
+    {{template "level-filter" (dict "Base" "/activity" "Level" $d.Level "Actor" $q)}}
+    {{template "actor-filter" (dict "Action" "/activity" "Level" $d.Level "Filter" $d.Filter)}}
+  </div>
+</div>
+<div id="activity" class="card" {{if not $d.Before}}hx-get="/activity?level={{$d.Level}}{{with $q}}&actor={{.}}{{end}}" hx-trigger="every 10s" hx-select="#activity" hx-target="#activity" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap"{{end}}>
+  {{template "event-list" $d.Events}}
+  <div class="row">
+    {{if $d.Before}}<a href="/activity?level={{$d.Level}}{{with $q}}&actor={{.}}{{end}}">Newest</a>{{end}}
+    {{if $d.Next}}<a href="/activity?level={{$d.Level}}{{with $q}}&actor={{.}}{{end}}&amp;before={{$d.Next}}">Older →</a>{{end}}
+  </div>
+</div>
+{{end}}

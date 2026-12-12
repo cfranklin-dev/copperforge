@@ -1,0 +1,10 @@
+{{define "title"}}Tickets{{end}}
+{{define "content"}}
+<div class="page-head">
+  <h1>Tickets</h1>
+  <div class="actions"><a class="button secondary" href="/users">Users</a></div>
+</div>
+<p class="muted small">Requests submitted through the ticket portal by users with access to a project.</p>
+{{template "ticket-filters" .Data.Filters}}
+{{template "ticket-table" (dict "Tickets" .Data.Tickets "Base" "/tickets/" "ShowProject" true "ShowSubmitter" true "Empty" "No tickets match.")}}
+{{end}}

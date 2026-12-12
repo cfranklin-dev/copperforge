@@ -1,0 +1,361 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{/* A node's page (issue #126): Info | Settings | Tunnels | Shell | Logs, one URL per tab. */}}
+{{$d := .Data}}{{$n := $d.Node}}
+<div class="page-head">
+  <div><h1>{{$n.Name}}</h1><div class="muted small">{{$n.Role}} node{{if $n.Docker}} · Docker{{end}}</div></div>
+  <div class="actions">
+    <form method="post" action="/nodes/{{$n.ID}}/delete"
+      hx-confirm="Delete node &quot;{{$n.Name}}&quot;? If its agent is connected it uninstalls itself (the coppersmith user, Docker and deployed apps stay on the server).">
+      <button class="danger" type="submit">Delete</button>
+    </form>
+  </div>
+</div>
+<nav class="tabs" aria-label="Node sections">
+  {{range $d.Tabs}}<a href="/nodes/{{$n.ID}}{{if ne .Key "info"}}/{{.Key}}{{end}}" {{if eq .Key $d.Tab}}aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+</nav>
+{{if eq $d.Tab "info"}}{{template "node-tab-info" .}}
+{{else if eq $d.Tab "settings"}}{{template "node-tab-settings" .}}
+{{else if eq $d.Tab "shell"}}{{template "node-shell" .}}
+{{template "node-shell-past" .}}
+{{else if eq $d.Tab "tunnels"}}{{template "node-tab-tunnels" .}}
+{{else if eq $d.Tab "logs"}}{{template "node-tab-logs" .}}
+{{end}}
+{{end}}
+
+{{/* The Info tab. Data: the page (nodeView in .Data). */}}
+{{define "node-tab-info"}}
+{{$d := .Data}}{{$n := $d.Node}}
+{{if $d.Install}}
+<section class="card stack" id="node-install">
+  <div class="card-head"><h2>Install the agent</h2><span class="hint">valid for one hour, once</span></div>
+  <p class="small">Run as root on the server (Debian or Ubuntu with systemd); it prints the key fingerprint.</p>
+  <div class="row small">
+    <code id="node-install-cmd">{{$d.Install}}</code>
+    <span class="actions push">{{template "copy-button" "#node-install-cmd"}}</span>
+  </div>
+  {{if $d.Insecure}}<div class="alert warn">Plain http: the install, download and agent connection are unencrypted and can be read or changed on the way.
+  Use an https node URL (Settings → Nodes) unless the network is private.</div>{{end}}
+  <p class="small muted">Shown only now; make a new one below if you lose it.</p>
+</section>
+{{end}}
+<div class="two-col">
+{{template "node-status" .}}
+<section class="card stack">
+  <h2>Projects</h2>
+  {{if $d.Apps}}
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Project</th><th>Environment</th><th>App directory</th><th class="num">Public port</th><th>Tunnel</th></tr></thead>
+    <tbody>
+    {{range $d.Apps}}<tr><td><a href="/projects/{{.ProjectID}}/deploy">{{.ProjectName}}</a></td><td>{{.Env}}</td><td><code>~/apps/{{appDir .DeployDir .ProjectName}}</code></td><td class="num">{{.StaticPort}}</td>
+      <td>{{range $i, $h := $d.Tunnel.HostsFor .ProjectID .Env}}{{if $i}}, {{end}}<a href="https://{{$h}}" hx-boost="false" target="_blank" rel="noopener">{{$h}}</a>{{else}}<span class="muted">none</span>{{end}}</td></tr>{{end}}
+    </tbody>
+  </table></div>
+  {{else}}<p class="muted">No project deploys here yet; pick it as a {{$n.Role}} node on a project's Deploy tab.</p>{{end}}
+</section>
+</div>
+{{end}}
+
+{{/* The node's status card, polled while it is not connected. Data: the page (nodeView in .Data). */}}
+{{define "node-status"}}
+{{$d := .Data}}{{$n := $d.Node}}
+<section class="card stack" id="node-status"
+  {{- if not $d.Connected}} hx-get="/nodes/{{$n.ID}}/status" hx-trigger="every 5s" hx-select="#node-status" hx-target="#node-status" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap"{{end}}>
+  <div class="card-head">
+    <h2>Status</h2> {{template "node-badge" (dict "Status" $n.Status "Connected" $d.Connected)}}
+    {{if $d.Outdated}}<span class="hint">agent update pending</span>{{end}}
+  </div>
+  {{if $d.Build.Building}}<p class="small muted">Copperforge is building the coppersmith agent; the install command waits for it.</p>
+  {{else if $d.Build.Err}}<div class="alert error">The agent could not be built: {{$d.Build.Err}}</div>{{end}}
+  {{if eq $n.Status "invited"}}
+    <p class="small">Waiting for the server to run the install command.
+      {{with $n.JoinExpiresAt}}{{if $d.JoinValid}}The command expires {{until .}}.{{else}}The last install command has expired.{{end}}{{end}}</p>
+    {{if $d.URLProblem}}<div class="alert error">Nodes would reach Copperforge at <code>{{$d.URLProblem}}</code>, which cannot be used. Set the node connection URL under Settings.</div>{{end}}
+    <form method="post" action="/nodes/{{$n.ID}}/join"><input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <button class="secondary small" type="submit">New install command</button></form>
+  {{else if eq $n.Status "pending"}}
+    <p class="small">A server enrolled. Approve it only if this fingerprint matches the one the install command printed on the server.</p>
+    <dl class="kv small">
+      <dt>Key fingerprint</dt><dd><code>{{$d.Fingerprint}}</code></dd>
+      <dt>Hostname</dt><dd>{{$n.Hostname}}</dd>
+      <dt>Address</dt><dd>{{$n.EnrollIP}}</dd>
+      <dt>System</dt><dd>{{$n.OSID}} {{$n.OSVersion}} · {{$n.Arch}}</dd>
+      <dt>Enrolled</dt><dd>{{template "time" $n.UpdatedAt}}</dd>
+    </dl>
+    <p class="small"><strong>Approving sets the server up right away</strong> <span class="muted">(change it on <a href="/nodes/{{$n.ID}}/settings">Settings</a> first)</span>:</p>
+    <ul class="small">{{range $d.Plan}}<li>{{.}}</li>{{end}}</ul>
+    <div class="actions">
+      <form method="post" action="/nodes/{{$n.ID}}/approve"><input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <input type="hidden" name="fingerprint" value="{{$d.Fingerprint}}">
+        <button type="submit">Approve</button></form>
+      <form method="post" action="/nodes/{{$n.ID}}/join" hx-confirm="Reject this server? It is refused from now on, and you get a new install command.">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button class="secondary" type="submit">Reject</button></form>
+    </div>
+  {{else}}
+    <dl class="kv small">
+      <dt>Key fingerprint</dt><dd><code>{{$d.Fingerprint}}</code></dd>
+      <dt>Last seen</dt><dd>{{with $n.LastSeenAt}}{{template "time" .}}{{else}}never{{end}}</dd>
+      <dt>Approved</dt><dd>{{with $n.ApprovedAt}}{{template "time" .}}{{end}}</dd>
+      <dt>Enrolled from</dt><dd>{{$n.EnrollIP}}</dd>
+      <dt>Agent version</dt><dd><code>{{short $n.AgentVersion}}</code></dd>
+    </dl>
+  {{end}}
+  {{if $d.HasFacts}}{{$f := $d.Facts}}
+  <h3>Server</h3>
+  {{if $f.RebootRequired}}<div class="alert warn">The server needs a reboot to finish installing updates. Nodes never reboot by themselves.</div>{{end}}
+  <dl class="kv small">
+    <dt>Hostname</dt><dd>{{$f.Hostname}}</dd>
+    <dt>System</dt><dd>{{$f.OSName}} · kernel {{$f.Kernel}} · {{$f.Arch}}</dd>
+    <dt>CPUs</dt><dd>{{$f.CPUs}}</dd>
+    <dt>Memory</dt><dd>{{size $f.MemFree}} available of {{size $f.MemTotal}}</dd>
+    <dt>Disk (/)</dt><dd>{{size $f.DiskFree}} free of {{size $f.DiskTotal}}</dd>
+    <dt>Uptime</dt><dd>{{seconds $f.Uptime}}</dd>
+    <dt>coppersmith user</dt><dd>{{if $f.User}}present{{else}}<span class="muted">not set up</span>{{end}}</dd>
+    <dt>Rootless Docker</dt><dd>{{with $f.Docker}}{{.}}, running{{else}}<span class="muted">not running</span>{{end}}</dd>
+    <dt>Firewall</dt><dd>{{with $f.Firewall}}ufw {{.}}{{else}}<span class="muted">no ufw</span>{{end}}{{with $f.SSHPorts}} · SSH on {{range $i, $p := .}}{{if $i}}, {{end}}{{$p}}{{end}}{{end}}</dd>
+    <dt>Upgrades</dt><dd>{{if $f.AutoUpgrades}}unattended security upgrades on{{else}}<span class="muted">off</span>{{end}}</dd>
+    <dt>Reported</dt><dd>{{template "time" $f.CollectedAt}}</dd>
+  </dl>
+  {{end}}
+</section>
+{{end}}
+
+{{/* The Settings tab (phase 2): the Agent card (approved nodes), the settings form and the setup card. Data: the page (nodeView in .Data). */}}
+{{define "node-tab-settings"}}
+{{$d := .Data}}{{$n := $d.Node}}{{$f := $d.Form}}
+<div class="two-col">
+{{if eq $n.Status "active"}}{{template "node-update" .}}{{end}}
+<form class="card stack" method="post" action="/nodes/{{$n.ID}}/settings" id="node-settings">
+  <div class="card-head"><h2>Settings</h2><span class="hint">saving re-runs the setup (safe to repeat)</span></div>
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <div class="form-grid">
+    <div>
+      <label for="name">Name</label>
+      <input id="name" name="name" type="text" value="{{$f.Get "name"}}" required maxlength="63" spellcheck="false">
+      {{template "field-error" index $f.Errors "name"}}
+    </div>
+    <div>
+      <label for="role">Role</label>
+      <select id="role" name="role">
+        <option value="dev" {{if eq ($f.Get "role") "dev"}}selected{{end}}>Dev: runs the dev branch</option>
+        <option value="prod" {{if eq ($f.Get "role") "prod"}}selected{{end}}>Prod: runs the prod branch</option>
+      </select>
+      {{template "field-error" index $f.Errors "role"}}
+    </div>
+  </div>
+  <label class="checkbox"><input type="checkbox" name="docker" {{if eq ($f.Get "docker") "on"}}checked{{end}}>
+    <span>Rootless Docker for <code>coppersmith</code> <span class="hint">(off removes nothing)</span></span></label>
+  <label class="checkbox"><input type="checkbox" name="firewall" {{if eq ($f.Get "firewall") "on"}}checked{{end}}>
+    <span>Firewall (ufw): only SSH, 80, 443 and the ports below</span></label>
+  <div>
+    <label for="extra_ports">Extra open ports <span class="hint">(comma-separated; add /udp for UDP)</span></label>
+    <input id="extra_ports" name="extra_ports" type="text" value="{{$f.Get "extra_ports"}}" maxlength="400" spellcheck="false" placeholder="8080, 51820/udp">
+    {{template "field-error" index $f.Errors "extra_ports"}}
+  </div>
+  <label class="checkbox"><input type="checkbox" name="auto_upgrades" {{if eq ($f.Get "auto_upgrades") "on"}}checked{{end}}>
+    <span>Unattended security upgrades <span class="hint">(never reboots)</span></span></label>
+  <div class="actions"><button type="submit">Save and apply</button></div>
+</form>
+</div>
+<div class="two-col">
+{{$v := $d.Setup}}
+<div id="node-setup-live" class="stack" {{if $v.Running}}hx-ext="sse" sse-connect="/nodes/{{$n.ID}}/setup/events" sse-close="done"
+  hx-get="/nodes/{{$n.ID}}/setup/panel" hx-trigger="sse:status" hx-target="#node-setup-panel" hx-swap="outerHTML" hx-disinherit="hx-target hx-swap"{{end}}>
+{{template "node-setup-panel" .}}
+{{if or $v.Running $v.Log}}
+<section class="card stack">
+  <h2>Setup log</h2>
+  <div sse-swap="snap-1" hx-target="#node-setup-log" hx-swap="innerHTML" hidden></div>
+  <pre id="node-setup-log" sse-swap="delta-1" hx-swap="beforeend" aria-live="off">{{$v.Log}}</pre>
+</section>
+{{end}}
+</div>
+{{template "node-logs-card" .}}
+</div>
+{{end}}
+
+{{/* The Agent card at the top of an approved node's Settings tab (issue #131): the agent's version and
+     Update agent, which installs this Copperforge's version now. Polled while the agent is offline, being
+     built or updating, so it shows the agent coming back. Rendered alone for htmx. Data: the page (nodeView in .Data). */}}
+{{define "node-update"}}
+{{$d := .Data}}{{$n := $d.Node}}{{$b := $d.Build}}
+<section class="card stack" id="node-update"
+  {{- if or $d.Updating $b.Building (not $d.Connected)}} hx-get="/nodes/{{$n.ID}}/update" hx-trigger="every 3s" hx-select="#node-update" hx-target="#node-update" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap"{{end}}>
+  <div class="card-head">
+    <h2>Agent</h2>
+    {{if $d.Updating}}<span class="badge s-running">updating</span>
+    {{- else if $d.Outdated}}<span class="badge s-pending">update available</span>
+    {{- else if $n.AgentVersion}}<span class="badge s-succeeded">up to date</span>{{end}}
+    <form method="post" action="/nodes/{{$n.ID}}/update" class="push"><input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <button type="submit"{{if or $d.Updating (not $d.Outdated)}} disabled{{end}}>Update agent</button></form>
+  </div>
+  <p class="small muted">Node runs <code>{{short $n.AgentVersion}}</code>; Copperforge serves <code>{{short $b.Version}}</code>. Same as <code>sudo coppersmith update</code> on the server.</p>
+  {{if $d.Updating}}<p class="small">Update sent; the agent restarts on the new version (or rolls back).</p>
+  {{else if $d.Outdated}}
+    {{if $b.Building}}<p class="small">Building the agent; a requested update is sent when it finishes.</p>
+    {{else if $b.Err}}<div class="alert error">The agent could not be built: {{$b.Err}}</div>
+      <p class="small muted">Update agent tries the build again.</p>{{end}}
+    {{if not $d.Connected}}<p class="small">The agent is offline; an update is sent when it reconnects.</p>
+    {{else if $d.Setup.Running}}<p class="small">A setup is running; an update waits until it ends.</p>
+    {{else if not $b.Building}}<p class="small">The agent restarts: open shells close; setups and deployments finish first.</p>{{end}}
+  {{else}}<p class="small muted">The agent is up to date.{{if not $d.Connected}} It is offline.{{end}}</p>{{end}}
+</section>
+{{end}}
+
+{{/* The Monitored logs card on the Settings tab (phase 4): the sources,
+     and Recommend with Claude, which polls while it runs and then offers
+     its suggestions as checkboxes. Rendered alone for htmx. Data: the page
+     (nodeView in .Data). */}}
+{{define "node-logs-card"}}
+{{$d := .Data}}{{$n := $d.Node}}{{$f := $d.Form}}{{$rec := $d.LogsRec}}
+<section class="card stack" id="node-logs"
+  {{- if and $rec $rec.Running}} hx-get="/nodes/{{$n.ID}}/logs/recommend" hx-trigger="every 2s" hx-target="this" hx-select="#node-logs" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap"{{end}}>
+  <div class="card-head"><h2>Monitored logs</h2><span class="hint">shown on the <a href="/nodes/{{$n.ID}}/logs">Logs</a> tab</span></div>
+  <p class="small muted">One per line: a file path, <code>journal:&lt;unit&gt;</code> or <code>docker:&lt;container&gt;</code>. Read as <code>coppersmith</code> (no root-only files).</p>
+  <form class="stack" method="post" action="/nodes/{{$n.ID}}/logs/sources">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div>
+      <label for="log_sources">Sources</label>
+      <textarea id="log_sources" name="log_sources" class="mono" rows="5" spellcheck="false" placeholder="/var/log/nginx/error.log&#10;journal:ssh.service&#10;docker:web">{{$f.Get "log_sources"}}</textarea>
+      {{template "field-error" index $f.Errors "log_sources"}}
+    </div>
+    <div class="actions"><button type="submit">Save logs</button></div>
+  </form>
+  <h3>Recommend with Claude</h3>
+  {{if and $rec $rec.Running}}<p class="small muted">Claude Sonnet is looking at what runs on the server…</p>
+  {{else if and $rec $rec.Reply}}
+    {{if $rec.Reply.Suggestions}}
+    <form class="stack" method="post" action="/nodes/{{$n.ID}}/logs/sources">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      {{range $rec.Reply.Suggestions}}
+      <label class="checkbox"><input type="checkbox" name="add" value="{{.Source.String}}" {{if .Found}}checked{{end}}>
+        <span><code>{{.Source.String}}</code> · {{.Reason}}{{if not .Found}} <span class="hint">(not found on the server)</span>{{end}}</span></label>
+      {{end}}
+      {{with $rec.Reply.Notes}}<p class="small muted">{{.}}</p>{{end}}
+      <div class="actions"><button class="secondary" type="submit">Add selected</button></div>
+    </form>
+    {{else}}<p class="small muted">Claude has nothing to add.{{with $rec.Reply.Notes}} {{.}}{{end}}</p>{{end}}
+  {{else}}
+    {{with $rec}}{{with .Error}}<div class="alert error">{{.}}</div>{{end}}{{end}}
+    <p class="small muted">Claude Sonnet suggests logs from the server's services, containers, ports and log file names (not contents).</p>
+    <form method="post" action="/nodes/{{$n.ID}}/logs/recommend" hx-post="/nodes/{{$n.ID}}/logs/recommend" hx-target="#node-logs" hx-swap="outerHTML"
+      hx-confirm="Send this server's list of services, containers, listening ports and log file names to Anthropic for Claude Sonnet to suggest logs to monitor? This may use API credits.">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <input type="hidden" name="confirm" value="yes">
+      <button class="secondary" type="submit"{{if not $d.Connected}} disabled{{end}}>Recommend with Claude</button>
+    </form>
+  {{end}}
+</section>
+{{end}}
+
+{{/* The Logs tab (phase 4): each monitored log's buffered lines, then new
+     lines streamed as SSE events log-<index>. Data: the page (nodeView in .Data). */}}
+{{define "node-tab-logs"}}
+{{$d := .Data}}{{$n := $d.Node}}{{$v := $d.Logs}}
+{{with $v.Error}}<div class="alert error">{{.}}</div>{{end}}
+{{if not $v.Sources}}
+<section class="card stack"><p class="muted">No logs are monitored yet. Add some under <a href="/nodes/{{$n.ID}}/settings#node-logs">Settings → Monitored logs</a>,
+  or let Claude recommend some there.</p></section>
+{{else}}
+{{if not $v.Connected}}<div class="alert warn">The node's agent is not connected; showing nothing until it is.</div>{{end}}
+<div class="stack" {{if $v.Connected}}hx-ext="sse" sse-connect="/nodes/{{$n.ID}}/logs/events"{{end}}>
+{{range $v.Sources}}
+<section class="card stack">
+  <div class="card-head"><h2><code>{{.Source}}</code></h2>{{with .Status}}<span class="hint">{{.}}</span>{{end}}</div>
+  <pre class="log-view" id="log-{{.Index}}" sse-swap="log-{{.Index}}" hx-swap="beforeend" aria-live="off"
+    _="on load or htmx:afterSettle set my scrollTop to my scrollHeight">{{.Lines}}</pre>
+</section>
+{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{/* The setup checklist, re-fetched on each status event. Data: the page (nodeView in .Data). */}}
+{{define "node-setup-panel"}}
+{{$d := .Data}}{{$n := $d.Node}}{{$v := $d.Setup}}
+<section class="card stack" id="node-setup-panel">
+  <div class="card-head">
+    <h2>Setup</h2>
+    {{if $v.Running}}<span class="badge s-running">running</span>
+    {{- else if $v.Status}}{{template "status" $v.Status}}{{end}}
+    {{if and (eq $n.Status "active") (not $v.Running)}}
+    <form method="post" action="/nodes/{{$n.ID}}/setup" class="push"><input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <button class="secondary small" type="submit">Re-run setup</button></form>
+    {{end}}
+  </div>
+  {{if ne $n.Status "active"}}<p class="small muted">The server is set up once the node is approved and its agent connects.</p>
+  {{else if and $v.Wanted (not $v.Running)}}<p class="small muted">Waiting for the agent to connect to apply the settings.</p>{{end}}
+  {{with $v.Error}}<div class="alert error">{{.}}</div>{{end}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Step</th><th>State</th><th>Detail</th></tr></thead>
+    <tbody>
+    {{range $v.Steps}}<tr><td>{{.Label}}</td><td><span class="badge s-{{.Badge}}">{{.State}}</span></td><td class="small">{{.Detail}}</td></tr>{{end}}
+    </tbody>
+  </table></div>
+  {{if or $v.Started $v.Ended}}<p class="small muted">
+    {{- with $v.Started}}Started {{template "time" .}}{{end}}{{with $v.Ended}} · ended {{template "time" .}}{{end}}</p>{{end}}
+</section>
+{{end}}
+
+{{/* The Shell tab's card (phase 3): the open form (with the password when
+     needed) or, once a ticket is issued, the terminal, which js/shell.js
+     starts. Rendered alone for htmx. Data: the page (nodeView in .Data). */}}
+{{define "node-shell"}}
+{{$d := .Data}}{{$n := $d.Node}}{{$v := $d.Shell}}
+<section class="card stack" id="node-shell">
+  <div class="card-head">
+    <h2>Shell</h2>
+    <span class="hint">as the unprivileged <code>coppersmith</code> user{{if not $v.TerminalWS}} · {{$v.Open}} of {{$v.Max}} open{{end}}</span>
+  </div>
+  {{if $v.TerminalWS}}
+  <div class="terminal" data-ws="{{$v.TerminalWS}}" data-xterm="{{$v.AssetXterm}}" data-webgl="{{$v.AssetWebgl}}" data-fit="{{$v.AssetFit}}" data-css="{{$v.AssetCSS}}">
+    <div class="terminal-screen"></div>
+    <div class="row small">
+      <span class="terminal-status muted" aria-live="polite">Connecting…</span>
+      <button class="secondary small push terminal-close" type="button">Close shell</button>
+    </div>
+  </div>
+  {{else}}
+  <p class="small muted"><strong>Everything displayed is recorded</strong> and readable by every administrator: avoid printing secrets.
+    Closes after {{$v.IdleMinutes}} idle minutes or when you leave; use <code>tmux</code> for long jobs. Needs WebGL.</p>
+  {{with $v.Error}}<div class="alert error">{{.}}</div>{{end}}
+  {{if $v.CanOpen}}
+  <form class="stack" method="post" action="/nodes/{{$n.ID}}/shell" hx-post="/nodes/{{$n.ID}}/shell" hx-target="#node-shell" hx-swap="outerHTML">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    {{if $v.NeedsPass}}
+    <div>
+      <label for="shell-password">Your password</label>
+      <input id="shell-password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    {{end}}
+    <div class="actions"><button type="submit">Open shell</button></div>
+  </form>
+  {{else if ne $n.Status "active"}}<p class="muted">Approve the node first.</p>
+  {{else}}<p class="muted">The node's agent is not connected.</p>{{end}}
+  {{end}}
+</section>
+{{end}}
+
+{{/* Recorded shell sessions of a node. Data: the page (nodeView in .Data). */}}
+{{define "node-shell-past"}}
+{{$d := .Data}}{{$n := $d.Node}}
+<section class="card stack">
+  <h2>Past sessions</h2>
+  {{if $d.Shell.Past}}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Opened</th><th>By</th><th>Duration</th><th>Ended</th><th class="num">Output</th></tr></thead>
+    <tbody>
+    {{range $d.Shell.Past}}
+    <tr>
+      <td><a href="/nodes/{{$n.ID}}/shell/{{.ID}}">{{template "time" .OpenedAt}}</a></td>
+      <td>{{.Actor}}</td>
+      <td>{{if .ClosedAt}}{{.Duration}}{{else}}<span class="badge s-running">open</span>{{end}}</td>
+      <td class="small">{{.Reason}}</td>
+      <td class="num">{{size .Bytes}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{else}}<p class="muted">No shell sessions yet.</p>{{end}}
+</section>
+{{end}}

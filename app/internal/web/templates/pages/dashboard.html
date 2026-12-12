@@ -1,0 +1,57 @@
+{{define "title"}}Dashboard{{end}}
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head">
+  <h1>Dashboard</h1>
+  <div class="actions"><a class="button" href="/chat">Chat with Claude</a></div>
+</div>
+<div id="dash" hx-get="/" hx-trigger="every 10s" hx-select="#dash" hx-target="#dash" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap">
+  {{if not (and $d.HasAPIKey $d.HasProjects $d.HasWorkflow)}}
+  <div class="card">
+    <h2>Getting started</h2>
+    <ol>
+      <li>{{if $d.HasAPIKey}}✓{{end}} <a href="/settings">Configure your Anthropic API key</a></li>
+      <li>{{if $d.HasProjects}}✓{{end}} <a href="/projects/new">Create a project</a> and describe its codebase</li>
+      <li>{{if $d.HasWorkflow}}✓{{end}} <a href="/workflows/new">Create a workflow</a> from a template</li>
+      <li>Start a run, or enable the workflow's webhook to run it on every push</li>
+    </ol>
+  </div>
+  {{end}}
+
+  <div class="grid">
+    <a class="card" href="/runs?status=active"><div class="muted small">Active runs</div><div class="stat">{{$d.Stats.Active}}</div></a>
+    <a class="card" href="/runs?status=awaiting_approval"><div class="muted small">Awaiting approval</div><div class="stat">{{$d.Stats.AwaitingApproval}}</div></a>
+    <a class="card" href="/runs?status=failed"><div class="muted small">Failed (24h)</div><div class="stat">{{$d.Stats.Failed24h}}</div></a>
+    <a class="card" href="/runs?status=succeeded"><div class="muted small">Succeeded (24h)</div><div class="stat">{{$d.Stats.Succeeded24h}}</div></a>
+    <div class="card"><div class="muted small">Tokens (30 days)</div><div class="stat">{{num (add64 $d.Stats.TotalInput $d.Stats.OutputTokens)}}</div>
+      <div class="small muted">{{template "token-usage" $d.Stats}}</div></div>
+  </div>
+
+  {{if $d.Awaiting}}
+  <div class="card">
+    <h2>Waiting for you</h2>
+    <ul>{{range $d.Awaiting}}<li><a href="/runs/{{.ID}}">Run #{{.ID}}</a> of {{.WorkflowName}} <span class="muted small">({{.ProjectName}}, {{template "time" .CreatedAt}})</span></li>{{end}}</ul>
+  </div>
+  {{end}}
+
+  <div class="two-col">
+  <div class="card compact">
+    <div class="card-head"><h2>Recent runs</h2><a class="small push" href="/runs">All runs</a></div>
+    {{if $d.Recent}}
+    <div class="table-wrap"><table>
+      <tbody>{{range $d.Recent}}<tr>
+        <td><a href="/runs/{{.ID}}">#{{.ID}}</a></td>
+        <td>{{.WorkflowName}}<div class="muted small">{{.ProjectName}}</div></td>
+        <td class="num">{{template "status" .Status}}<div class="muted small">{{template "time" .CreatedAt}}</div></td>
+      </tr>{{end}}</tbody>
+    </table></div>
+    {{else}}<p class="muted">No runs yet.</p>{{end}}
+  </div>
+
+  <div class="card compact">
+    <div class="card-head"><h2>Activity</h2><a class="small push" href="/activity">Full log</a></div>
+    {{template "event-list-compact" $d.Events}}
+  </div>
+  </div>
+</div>
+{{end}}

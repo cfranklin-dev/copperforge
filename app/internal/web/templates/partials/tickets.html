@@ -1,0 +1,274 @@
+{{define "ticket-filters"}}{{$q := .Query}}
+<form class="card filters" method="get" action="{{.Action}}" aria-label="Filter tickets">
+  {{with .Projects}}
+  <label>Project
+    <select name="project_id">
+      <option value="">All projects</option>
+      {{range .}}<option value="{{.ID}}" {{if eq .ID $q.ProjectID}}selected{{end}}>{{.Name}}</option>{{end}}
+    </select>
+  </label>
+  {{end}}
+  <label>Status
+    <select name="status">
+      <option value="">Any status</option>
+      <option value="active" {{if eq $q.Status "active"}}selected{{end}}>Open or in progress</option>
+      {{range .Statuses}}<option value="{{.}}" {{if eq . $q.Status}}selected{{end}}>{{statusLabel .}}</option>{{end}}
+    </select>
+  </label>
+  {{if .Priorities}}{{template "filter-select" (dict "Label" "Priority" "Name" "priority" "Options" .Priorities "Value" $q.Priority)}}{{end}}
+  {{template "filter-select" (dict "Label" "Type" "Name" "type" "Options" .Types "Value" $q.Type)}}
+  {{with .Ages}}
+  <label>Age
+    <select name="age">
+      {{range .}}<option value="{{.Value}}" {{if eq .Value $q.Age}}selected{{end}}>{{.Label}}</option>{{end}}
+    </select>
+  </label>
+  {{end}}
+  <div class="actions">
+    <button type="submit" class="small">Filter</button>
+    {{if .Filtered}}<a class="button secondary small" href="{{.Action}}">Clear</a>{{end}}
+  </div>
+</form>
+{{end}}
+
+{{/* Data: dict Label, Name, Options, Value. */}}
+{{define "filter-select"}}
+<label>{{.Label}}
+  <select name="{{.Name}}">
+    <option value="">Any {{.Name}}</option>
+    {{range .Options}}<option value="{{.}}" {{if eq . $.Value}}selected{{end}}>{{.}}</option>{{end}}
+  </select>
+</label>
+{{end}}
+
+{{define "ticket-table"}}{{$base := .Base}}
+{{if .Tickets}}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>#</th><th>Title</th>{{if .ShowProject}}<th>Project</th>{{end}}<th>Type</th><th>Priority</th><th>Status</th>{{if .Changes}}<th>Change</th>{{end}}{{if .ShowSubmitter}}<th>Submitter</th>{{end}}<th>Opened</th><th>Updated</th></tr></thead>
+  <tbody>
+  {{range .Tickets}}
+  <tr>
+    <td>{{.ID}}</td>
+    <td><a href="{{$base}}{{.ID}}">{{.Title}}</a>{{if .Comments}} <span class="muted small">({{.Comments}} comment{{if ne .Comments 1}}s{{end}})</span>{{end}}</td>
+    {{if $.ShowProject}}<td>{{.ProjectName}}</td>{{end}}
+    <td>{{.Type}}</td>
+    <td><span class="badge p-{{.Priority}}">{{.Priority}}</span></td>
+    <td>{{template "ticket-status" .Status}}{{if .NeedsInfo}} <span class="badge t-needs_info">needs info</span>{{end}}{{if .NeedsScope}} <span class="badge t-needs_info">awaiting decision</span>{{end}}</td>
+    {{if $.Changes}}<td>{{template "ticket-change-badge" (index $.Changes .ID)}}</td>{{end}}
+    {{if $.ShowSubmitter}}<td>{{with .Submitter}}{{.}}{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
+    <td>{{template "time" .CreatedAt}}</td>
+    <td>{{template "time" .UpdatedAt}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+<div class="card"><p class="muted">{{.Empty}}</p></div>
+{{end}}
+{{end}}
+
+{{/* Where a ticket's change is (issue #120); Data: ticketChange. */}}
+{{define "ticket-change-badge"}}
+{{- if eq .State "prod"}}<span class="badge s-succeeded" title="The change is in the production branch">in production</span>
+{{- else if eq .State "dev"}}<span class="badge s-running" title="The change is merged into the development branch{{if .ProdExists}} but not in production yet{{end}}">in development</span>
+{{- else if eq .State "pending"}}<span class="badge s-pending" title="The change is committed but not merged yet">not merged yet</span>
+{{- else if eq .State "unknown"}}<span class="badge s-canceled" title="The repository is busy; reload in a moment">status unavailable</span>
+{{- else}}<span class="muted">—</span>{{end -}}
+{{end}}
+
+{{/* A ticket's change status card (issue #120). Data: dict Change, Admin, ProjectID. */}}
+{{define "ticket-change"}}{{$c := .Change}}
+{{if $c.Commits}}
+<section class="card stack" id="ticket-change">
+  <div class="card-head"><h2>Change status</h2>{{template "ticket-change-badge" $c}}</div>
+  {{if eq $c.State "unknown"}}<p class="small muted">The status cannot be read right now; reload in a moment.</p>
+  {{else if and (eq $c.State "dev") $c.ProdExists}}<p class="small muted">Goes live with the next release.</p>{{end}}
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Commit</th><th>Development</th>{{if $c.ProdExists}}<th>Production</th>{{end}}<th>Recorded</th></tr></thead>
+    <tbody>{{range $c.Commits}}<tr>
+      <td><code>{{if $.Admin}}<a href="/projects/{{.ProjectID}}/commits/{{.Commit}}">{{.Short}}</a>{{else}}{{.Short}}{{end}}</code>{{if $.Admin}} <span class="muted small">{{if eq .Kind "merge"}}merge{{else}}change{{end}}{{if .RunID}}, <a href="/runs/{{.RunID}}">run #{{.RunID}}</a>{{end}}</span>{{end}}</td>
+      <td>{{if .Dev}}yes{{else}}<span class="muted">no</span>{{end}}</td>
+      {{if $c.ProdExists}}<td>{{if .Prod}}yes{{else}}<span class="muted">no</span>{{end}}</td>{{end}}
+      <td>{{template "time" .CreatedAt}}</td>
+    </tr>{{end}}</tbody>
+  </table></div>
+</section>
+{{end}}
+{{end}}
+
+{{/* What a run is doing for the ticket (issue #160), polled while the ticket is
+     open or in progress. Data: Page with .Data = ticketWorkView. The submitter
+     sees only the generic phase; Admin adds the run, step, agent and action. */}}
+{{define "ticket-work"}}{{$v := .Data}}
+{{- if and $v.Active $v.URL}}
+<div id="ticket-work" hx-get="{{$v.URL}}" hx-trigger="{{$v.Poll}}" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap">
+{{- with $v.Work}}
+<section class="card stack">
+  <div class="card-head"><h2>Work in progress</h2> <span class="badge s-running">{{if $v.Admin}}{{.RunStatus}}{{else}}working{{end}}</span></div>
+  <p class="ticket-phase">{{$v.Phase}}…</p>
+  {{- if $v.Admin}}
+  <p class="small muted"><a href="/runs/{{.RunID}}">Run #{{.RunID}}</a> of {{.WorkflowName}}
+    {{- with .StepName}} · step {{.}}{{end}}{{with .AgentName}} ({{.}}){{end}}</p>
+  {{with .Action}}<p class="small agent-status">{{.}}</p>{{end}}
+  {{- else}}
+  {{- end}}
+</section>
+{{- end}}
+</div>
+{{- end}}
+{{end}}
+
+{{/* A resolved ticket waiting for its submitter (issue #161). Data: dict Ticket,
+     Due (time or nil), Admin, Form (portal confirm form), CSRF, Action. */}}
+{{define "ticket-confirm"}}{{$t := .Ticket}}{{$f := .Form}}
+{{if eq $t.Status "resolved"}}
+{{if .Admin}}
+<div class="alert small" id="ticket-confirm"><strong>Waiting for confirmation</strong>{{with $t.Submitter}} from {{.}}{{end}}.
+    {{- with .Due}} Closes by itself <time datetime="{{isoTime .}}" title="{{fmtTime .}}">{{until .}}</time>.{{end}}</div>
+{{else}}
+<section class="card stack" id="ticket-confirm">
+  <div class="card-head"><h2>Is this fixed?</h2></div>
+  <p class="small muted">The team marked this ticket as resolved; please check.
+    {{- with .Due}} Without an answer it closes by itself <time datetime="{{isoTime .}}" title="{{fmtTime .}}">{{until .}}</time>.{{end}}</p>
+  <form method="post" action="{{.Action}}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <div>
+      <label for="confirm_comment">What is still wrong? <span class="hint">(needed if it is not fixed)</span></label>
+      <textarea id="confirm_comment" name="confirm_comment" maxlength="20000">{{$f.Get "confirm_comment"}}</textarea>
+      {{template "field-error" index $f.Errors "confirm_comment"}}
+    </div>
+    <div class="actions">
+      <button type="submit" name="fixed" value="yes">Yes, it is fixed</button>
+      <button type="submit" name="fixed" value="no" class="secondary">No, it still needs work</button>
+    </div>
+  </form>
+</section>
+{{end}}
+{{end}}
+{{end}}
+
+{{/* A ticket that goes against the project context (issue #176). Data: dict Ticket,
+     Scope (*store.TicketScope; for the submitter the state only), Change
+     (*store.ScopeChange or nil), Admin, Form (the decline form), CSRF. The
+     reason is model output for administrators only. */}}
+{{define "ticket-scope"}}{{$t := .Ticket}}{{$f := .Form}}
+{{with .Scope}}
+{{if not $.Admin}}
+{{if and (eq .State "pending") $t.NeedsScope}}
+<section class="card stack" id="ticket-scope">
+  <div class="card-head"><h2>Waiting for a decision</h2></div>
+  <p class="small muted">The team decides whether this request fits the project. Work starts once they approve it.</p>
+</section>
+{{end}}
+{{else if eq .State "pending" "declined" "approved"}}
+<section class="card stack" id="ticket-scope">
+  <div class="card-head"><h2>{{if .Failed}}Scope not checked{{else}}Goes against the project context{{end}}</h2>
+    <span class="badge {{if eq .State "approved"}}s-succeeded{{else if eq .State "declined"}}s-canceled{{else}}s-awaiting_approval{{end}}">{{if eq .State "pending"}}awaiting decision{{else}}{{.State}}{{end}}</span></div>
+  {{with .Reason}}<p>{{.}}</p>{{end}}
+  {{if eq .State "pending"}}<p class="small muted">The ticket's workflow waits for you. The submitter sees only that the team is deciding.</p>{{end}}
+  {{if or (eq .State "pending") (and (eq .State "declined") (eq $t.Status "open" "in_progress"))}}
+  <form method="post" action="/tickets/{{$t.ID}}/scope/approve" hx-confirm="Approve this request and start the ticket's workflow?{{if not .Failed}} Claude also drafts the change to the project context for you to review.{{end}}">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="actions"><button type="submit">{{if .Failed}}Approve and start{{else}}Approve the scope change{{end}}</button></div>
+  </form>
+  {{end}}
+  {{if eq .State "pending"}}
+  <form class="stack" method="post" action="/tickets/{{$t.ID}}/scope/decline">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div>
+      <label for="decline_note">Note to the submitter <span class="hint">— the ticket closes with it</span></label>
+      <textarea id="decline_note" name="decline_note" maxlength="4000" required>{{$f.Get "decline_note"}}</textarea>
+      {{template "field-error" index $f.Errors "decline_note"}}
+    </div>
+    <div class="actions"><button type="submit" class="secondary">Decline and close</button></div>
+  </form>
+  {{end}}
+  {{with $.Change}}<p class="small"><a href="/projects/{{.ProjectID}}/scope/{{.ID}}">Change to the project context</a>: {{if eq .Status "pending"}}waiting for your review{{else}}{{.Status}}{{end}}.</p>{{end}}
+</section>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "ticket-status"}}<span class="badge t-{{.}}">{{statusLabel .}}</span>{{end}}
+
+{{define "ticket-body"}}{{$t := .Ticket}}
+<div class="card stack">
+  <div class="row small">
+    <span>Project: <strong>{{$t.ProjectName}}</strong></span>
+    <span>Type: {{$t.Type}}</span>
+    <span>Priority: <span class="badge p-{{$t.Priority}}">{{$t.Priority}}</span></span>
+    <span>Status: {{template "ticket-status" $t.Status}}</span>
+    <span class="muted">Opened {{template "time" $t.CreatedAt}}{{with $t.Submitter}} by {{.}}{{end}}</span>
+  </div>
+  {{if $t.Body}}<div class="prewrap">{{$t.Body}}</div>{{else}}<p class="muted">No description.</p>{{end}}
+  {{with .Images}}{{$base := $.ImageBase}}
+  <div class="ticket-images">
+    {{range .}}<a href="{{$base}}{{.Position}}" target="_blank" rel="noopener" hx-boost="false"><img src="{{$base}}{{.Position}}" alt="Attached image {{.Position}}" loading="lazy"></a>{{end}}
+  </div>
+  {{end}}
+  <h2>Comments</h2>
+  {{range .Comments}}
+  <article class="comment{{if not .UserID}} admin{{end}}">
+    <div class="small"><strong>{{.Author}}</strong> <span class="muted">{{template "time" .CreatedAt}}</span></div>
+    <div class="prewrap">{{.Body}}</div>
+  </article>
+  {{else}}<p class="muted small">No comments yet.</p>{{end}}
+  <form method="post" action="{{.Action}}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <label for="body">Add a comment</label>
+    <textarea id="body" name="body" maxlength="20000" required>{{.Form.Get "body"}}</textarea>
+    {{template "field-error" index .Form.Errors "body"}}
+    <div class="actions"><button type="submit" class="small">Comment</button></div>
+  </form>
+</div>
+{{end}}
+
+{{/* Interpreter questions (issue #106). Labels, hints and options are model
+output: always escaped, never shown with the intent to the submitter. */}}
+{{define "ticket-questions"}}{{$q := .Questions}}{{$f := .Form}}
+{{if $q}}{{if $q.Asked}}
+<section class="card stack" id="ticket-questions">
+  <h2>{{if $q.Pending}}A few questions before work starts{{else}}Questions and answers{{end}}</h2>
+  {{if .Admin}}{{with $q.Intent}}<p class="small"><strong>Interpreter's reading:</strong> {{.}}</p>{{end}}{{end}}
+  {{if .CanAnswer}}
+  <p class="small muted">Work starts once you answer; * is required.</p>
+  <form method="post" action="{{.Action}}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    {{range $q.Fields}}
+    <div>
+      <label for="{{.ID}}">{{.Label}}{{if .Required}} *{{end}}</label>
+      {{if eq .Type "textarea"}}<textarea id="{{.ID}}" name="{{.ID}}" maxlength="4000"{{if .Required}} required{{end}}>{{$f.Get .ID}}</textarea>
+      {{else if eq .Type "choice"}}{{$v := $f.Get .ID}}<select id="{{.ID}}" name="{{.ID}}"{{if .Required}} required{{end}}>
+        <option value="">Choose…</option>
+        {{range .Options}}<option value="{{.}}"{{if eq . $v}} selected{{end}}>{{.}}</option>{{end}}
+      </select>
+      {{else if eq .Type "yesno"}}{{$v := $f.Get .ID}}<select id="{{.ID}}" name="{{.ID}}"{{if .Required}} required{{end}}>
+        <option value="">Choose…</option>
+        <option value="yes"{{if eq $v "yes"}} selected{{end}}>Yes</option>
+        <option value="no"{{if eq $v "no"}} selected{{end}}>No</option>
+      </select>
+      {{else}}<input type="text" id="{{.ID}}" name="{{.ID}}" maxlength="500" value="{{$f.Get .ID}}"{{if .Required}} required{{end}}>{{end}}
+      {{with .Help}}<p class="hint">{{.}}</p>{{end}}
+      {{template "field-error" index $f.Errors .ID}}
+    </div>
+    {{end}}
+    <div class="actions"><button type="submit">Send answers</button></div>
+  </form>
+  {{else}}
+  <dl class="qa">
+    {{range $q.Fields}}<dt>{{.Label}}</dt><dd class="prewrap">{{with index $q.Answers .ID}}{{.}}{{else}}<span class="muted">No answer</span>{{end}}</dd>{{end}}
+  </dl>
+  {{if $q.Pending}}<p class="small muted">Waiting for {{if .Admin}}the submitter's answers; the ticket's workflow has not started.{{else}}answers.{{end}}</p>
+  {{if .Admin}}<form method="post" action="/tickets/{{.Ticket.ID}}/questions/skip" hx-confirm="Start the ticket's workflow without the submitter's answers?">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <button type="submit" class="secondary small">Start workflow without answers</button>
+  </form>{{end}}
+  {{else if eq $q.State "skipped"}}<p class="small muted">The workflow was started without answers.</p>{{end}}
+  {{end}}
+</section>
+{{else if .Admin}}
+<p class="small muted" id="ticket-questions">{{if eq $q.State "failed"}}The ticket interpreter failed for this ticket; its workflow started without questions (see the project log).{{else}}The ticket interpreter found nothing missing.{{end}}</p>
+{{end}}{{end}}
+{{end}}

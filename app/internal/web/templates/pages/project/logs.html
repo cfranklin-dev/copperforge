@@ -1,0 +1,17 @@
+{{/* Logs tab: the project's activity (issue #96) and recent runs. */}}
+{{define "project-tab-logs"}}{{$d := .Data}}{{$base := printf "/projects/%d/logs" $d.Project.ID}}
+<section class="card">
+  <div class="card-head">
+    <h2>Activity</h2>
+    <div class="actions">
+      {{template "level-filter" (dict "Base" $base "Level" $d.LogLevel "Actor" $d.LogFilter.Actor)}}
+      {{template "actor-filter" (dict "Action" $base "Level" $d.LogLevel "Filter" $d.LogFilter)}}
+    </div>
+  </div>
+  {{template "event-list" $d.Events}}
+</section>
+<section class="card">
+  <div class="card-head"><h2>Recent runs</h2><a class="small push" href="/runs">All runs</a></div>
+  {{if $d.Runs}}{{template "run-table" (dict "Runs" $d.Runs)}}{{else}}<p class="muted">No runs yet.</p>{{end}}
+</section>
+{{end}}

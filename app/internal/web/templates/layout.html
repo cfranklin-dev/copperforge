@@ -1,0 +1,87 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="{{with .Theme}}{{.Bar}}{{else}}#3C4044{{end}}">
+<meta name="htmx-config" content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"historyCacheSize":0,"responseHandling":[{"code":"204","swap":false},{"code":"...","swap":true}]}'>
+<title>{{block "title" .}}Copperforge{{end}} · Copperforge</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23E79729'/%3E%3Cpath d='M4 9H27V13H22L20 17V19H23L25 23H9L11 19H14V17L12 13H11C8 13 5.5 11.5 4 9Z' fill='%233C4044'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="{{asset "css/app.css"}}">
+{{with .Theme}}<link rel="stylesheet" href="/themes/{{.Key}}.css?v={{.Hash}}">
+{{end}}<script src="{{asset "js/vendor/htmx.min.js"}}" defer></script>
+<script src="{{asset "js/vendor/htmx-ext-sse.js"}}" defer></script>
+<script src="{{asset "js/vendor/hyperscript.min.js"}}" defer></script>
+<script src="{{asset "js/confirm.js"}}" defer></script>
+<script src="{{asset "js/shell.js"}}" defer></script>
+<script src="{{asset "js/wizard.js"}}" defer></script>
+</head>
+<body hx-boost="true"{{with .CSRF}} hx-headers='{"X-CSRF-Token":"{{.}}"}'{{end}}>
+{{if or .Portal .ShowNav}}
+<header class="topbar">
+  <div class="topbar-inner">
+    <a class="brand" href="{{if .Portal}}/portal{{else}}/{{end}}">Copperforge</a>
+{{- if .Portal}}
+    <nav id="nav" class="nav open" aria-label="Portal">
+      <a href="/portal" {{if eq .Nav "portal"}}aria-current="page"{{end}}>My tickets</a>
+      <a href="/portal/tickets/new">New ticket</a>
+      <span class="nav-spacer"></span>
+      <a href="/portal/theme" {{if eq .Nav "theme"}}aria-current="page"{{end}}>Theme</a>
+      <span class="nav-user">{{.UserName}}</span>
+      {{template "logout" .}}
+    </nav>
+{{- else}}
+    <button class="nav-toggle secondary small" type="button" aria-controls="nav" aria-expanded="false"
+      _="on click toggle .open on #nav then if #nav matches .open set @aria-expanded to 'true' else set @aria-expanded to 'false' end">Menu</button>
+    <nav id="nav" class="nav" aria-label="Main">
+      <a class="nav-icon" href="/" aria-label="Dashboard" title="Dashboard" {{if eq .Nav "dashboard"}}aria-current="page"{{end}}>{{template "icon" "home"}}</a>
+      <a href="/projects" {{if eq .Nav "projects"}}aria-current="page"{{end}}>Projects</a>
+      <a href="/tickets" {{if or (eq .Nav "tickets") (eq .Nav "users")}}aria-current="page"{{end}}>Tickets</a>
+      <a href="/nodes" {{if eq .Nav "nodes"}}aria-current="page"{{end}}>Nodes</a>
+      <details class="nav-group{{if or (eq .Nav "agents") (eq .Nav "workflows")}} current{{end}}" _="on click from elsewhere remove @open from me">
+        <summary>Engineer</summary>
+        <div class="nav-menu">
+          <a href="/agents" {{if eq .Nav "agents"}}aria-current="page"{{end}}>Agents</a>
+          <a href="/workflows" {{if eq .Nav "workflows"}}aria-current="page"{{end}}>Workflows</a>
+        </div>
+      </details>
+      <details class="nav-group{{if or (eq .Nav "runs") (eq .Nav "activity")}} current{{end}}" _="on click from elsewhere remove @open from me">
+        <summary>Monitor</summary>
+        <div class="nav-menu">
+          <a href="/runs" {{if eq .Nav "runs"}}aria-current="page"{{end}}>Runs</a>
+          <a href="/activity" {{if eq .Nav "activity"}}aria-current="page"{{end}}>Activity</a>
+        </div>
+      </details>
+      <span class="nav-spacer"></span>
+      {{with .Balance}}<a class="nav-balance{{if .Low}} low{{end}}" href="/settings#balance" title="{{.Title}}" aria-label="{{.Title}}">{{.Label}}</a>{{end}}
+      <a class="nav-icon" href="/settings" aria-label="Settings" title="Settings" {{if eq .Nav "settings"}}aria-current="page"{{end}}>{{template "icon" "settings"}}</a>
+      <a class="nav-icon" href="/chat" aria-label="Chat" title="Chat" {{if eq .Nav "chat"}}aria-current="page"{{end}}>{{template "icon" "chat"}}</a>
+      {{if .CanLogout}}{{template "logout" .}}{{end}}
+    </nav>
+{{- end}}
+  </div>
+</header>
+{{end}}
+<main id="main">
+{{with .Flash}}<div class="alert {{.Kind}}" role="status">{{.Message}}</div>{{end}}
+{{block "content" .}}{{end}}
+</main>
+<div id="toasts" aria-live="polite"
+  _="on toast(value) from body
+       make a <div.toast/> called t
+       set t's textContent to value
+       put t at the end of me
+       wait 4s
+       transition t's opacity to 0 over 300ms
+       remove t"></div>
+</body>
+</html>{{end}}
+
+{{/* Line icons (top bar, agent avatars). Data: the icon name. */}}
+{{define "icon"}}<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  {{- if eq . "home"}}<path d="M3 11l9-8 9 8"/><path d="M5 9.5V21h5v-6h4v6h5V9.5"/>
+  {{- else if eq . "chat"}}<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/>
+  {{- else if eq . "chat-dots"}}<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/>
+  {{- else if eq . "settings"}}<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>{{end}}</svg>{{end}}
+
+{{define "logout"}}<form method="post" action="/logout" hx-boost="false"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><button class="link" type="submit">Log out</button></form>{{end}}

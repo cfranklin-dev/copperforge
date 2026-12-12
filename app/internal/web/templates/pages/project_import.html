@@ -1,0 +1,50 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+<div class="page-head"><h1>{{.Title}}</h1></div>
+{{$f := .Data}}
+<form class="card stack" method="post" action="/projects/import">
+  <p class="small muted">Description and context are filled from <code>README</code>, <code>AGENTS.md</code>, <code>CLAUDE.md</code> and <code>CONTRIBUTING.md</code>.</p>
+  <div class="form-grid">
+  <div>
+    <label for="repo_url">Repository URL</label>
+    <input id="repo_url" name="repo_url" type="text" inputmode="url" value="{{$f.Get "repo_url"}}" required autofocus
+      placeholder="https://git.example.com/org/repo.git or git@git.example.com:org/repo.git">
+    {{template "field-error" index $f.Errors "repo_url"}}
+  </div>
+  <div>
+    <label for="name">Project name <span class="hint">(optional) — defaults to the repository name</span></label>
+    <input id="name" name="name" type="text" value="{{$f.Get "name"}}" maxlength="100">
+    {{template "field-error" index $f.Errors "name"}}
+  </div>
+  </div>
+  <div class="two-col">
+  <fieldset class="stack">
+    <legend>Access</legend>
+    <p class="hint">Private HTTPS needs a token. SSH remotes get a deploy key after import: add it on your git server, then <em>Import from repository</em>.</p>
+    <div class="form-grid">
+      <div>
+        <label for="git_username">Username <span class="hint">(HTTPS, optional)</span></label>
+        <input id="git_username" name="git_username" type="text" autocomplete="off" value="{{$f.Get "git_username"}}" maxlength="200">
+        {{template "field-error" index $f.Errors "git_username"}}
+      </div>
+      <div>
+        <label for="git_token">Access token <span class="hint">(HTTPS)</span></label>
+        <input id="git_token" name="git_token" type="password" autocomplete="new-password" maxlength="2000">
+        {{template "field-error" index $f.Errors "git_token"}}
+      </div>
+    </div>
+    <label class="checkbox"><input type="checkbox" name="git_push" {{if eq ($f.Get "git_push") "on"}}checked{{end}}>
+      <span>Allow pushing run branches <span class="hint">(each push is confirmed on the run page)</span></span></label>
+  </fieldset>
+  {{$x := $f.Extra}}
+  <fieldset class="stack">
+    <legend>What happens next</legend>
+    <p class="hint">The project is locked while it is imported: {{$x.ModelName}} analyzes the repository against how Copperforge runs apps and asks you about anything it cannot decide; you confirm the nodes, ports, containers and test command; it reworks the repository, runs the tests in a test container and deploys it to the dev node until it passes; you approve the diff, check the dev app and confirm. Each Claude step is confirmed first and may require API usage credits.{{if not $x.HasAPIKey}} <strong>No Anthropic API key is configured yet</strong> (<a href="/settings">Settings</a>).{{end}}</p>
+  </fieldset>
+  </div>
+  <div class="actions">
+    <button type="submit" hx-disabled-elt="this">Import repository</button>
+    <a class="button secondary" href="/projects">Cancel</a>
+  </div>
+</form>
+{{end}}

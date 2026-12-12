@@ -1,0 +1,93 @@
+{{/* Parts the import wizard (issue #170) and the reconcile page (issue #178) share.
+     Data: importView unless noted; its Base is the path the forms post under. */}}
+{{define "import-analyzing"}}
+<section class="card stack" id="import-analyzing">
+  <div class="card-head"><h2>Analyzing</h2> <span class="badge s-running">round {{.Round}}</span></div>
+  <p class="small muted">{{.Model}} is reading the repository against Copperforge's rules (a few minutes). This page updates by itself.</p>
+</section>
+{{end}}
+
+{{/* The question round, or the button that starts the first analysis. Data: dict V (importView), CSRF. */}}
+{{define "import-questions"}}{{$v := .V}}{{$i := $v.Import}}{{$f := $v.Form}}
+<section class="card stack" id="import-questions">
+  <div class="card-head"><h2>{{if $v.Plan}}Questions{{else}}Analyze with Claude{{end}}</h2></div>
+  {{with $i.AnalysisError}}<div class="alert error small">The analysis failed: {{.}}</div>{{end}}
+  <form class="stack" method="post" action="{{$v.Base}}/analyze"
+    hx-confirm="{{$v.Model}} reads the repository's file list, documentation and build files and the answers so far. This may require API usage credits.">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="confirm" value="yes">
+    {{if $v.Plan}}
+    {{range $v.Plan.Questions}}{{$id := .ID}}{{$a := $f.Get .ID}}
+    <fieldset class="stack">
+      <legend>{{.Label}}{{if .Required}} *{{end}}</legend>
+      {{with .Help}}<p class="hint">{{.}}</p>{{end}}
+      {{if eq .Type "choice"}}
+        {{range .Options}}<label class="checkbox"><input type="radio" name="{{$id}}" value="{{.}}" {{if eq . $a}}checked{{end}}> <span>{{.}}</span></label>{{end}}
+        <label class="checkbox"><input type="radio" name="{{$id}}" value="__other" {{if eq $a "__other"}}checked{{end}}> <span>Other</span></label>
+        <input type="text" name="{{$id}}_other" aria-label="Other answer to: {{.Label}}" maxlength="500" value="{{$f.Get (printf "%s_other" $id)}}" placeholder="Your own answer (pick Other)">
+      {{else if eq .Type "yesno"}}
+        <label class="checkbox"><input type="radio" name="{{$id}}" value="yes" {{if eq $a "yes"}}checked{{end}}> <span>Yes</span></label>
+        <label class="checkbox"><input type="radio" name="{{$id}}" value="no" {{if eq $a "no"}}checked{{end}}> <span>No</span></label>
+      {{else if eq .Type "textarea"}}
+        <textarea name="{{$id}}" aria-label="{{.Label}}" maxlength="4000">{{$a}}</textarea>
+      {{else}}
+        <input type="text" name="{{$id}}" aria-label="{{.Label}}" maxlength="500" value="{{$a}}">
+      {{end}}
+      {{template "field-error" index $f.Errors $id}}
+    </fieldset>
+    {{end}}
+    <p class="hint">{{if $v.Final}}The next analysis is the last round: Claude then settles the remaining choices with sensible defaults.{{else}}Claude may ask follow-up questions.{{end}}</p>
+    {{else}}
+    <p class="small muted">{{$v.Model}} compares the repository with how Copperforge runs apps, plans the rework, finds the test command and asks you what it cannot decide.</p>
+    {{end}}
+    <div class="actions">
+      {{if $v.CanAnalyze}}<button type="submit">{{if $v.Plan}}Send answers{{else}}Analyze with Claude{{end}}</button>
+      {{else}}<span class="small">No Anthropic API key is set: add one on the <a href="/settings">Settings</a> page.</span>{{end}}
+    </div>
+  </form>
+  {{if and $v.Plan $v.Plan.Questions}}
+  <form method="post" action="{{$v.Base}}/skip">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <div class="actions"><button type="submit" class="secondary small">Skip the questions (use defaults)</button></div>
+  </form>
+  {{end}}
+</section>
+{{end}}
+
+{{/* The verifications of the rework, newest first. */}}
+{{define "import-verifications"}}
+  {{if .Verifications}}
+  <div class="table-wrap"><table class="compact" id="import-verifications">
+    <thead><tr><th>Run</th><th>Commit</th><th>Tests</th><th>Dev deployment</th><th>Result</th><th>When</th></tr></thead>
+    <tbody>
+    {{range .Verifications}}
+    <tr>
+      <td><a href="/runs/{{.RunID}}">#{{.RunID}}</a></td>
+      <td>{{template "commit-link" (dict "P" $.Project.ID "H" .Commit)}}</td>
+      <td>{{.Tests}}</td>
+      <td>{{if .DeploymentID}}<a href="/deployments/{{.DeploymentID}}">#{{.DeploymentID}}</a> {{end}}{{.Deploy}}</td>
+      <td>{{if .Passed}}<span class="badge s-succeeded">passed</span>{{else}}<span class="badge s-failed">failed</span>{{with .Detail}} <span class="small muted">{{.}}</span>{{end}}{{end}}</td>
+      <td>{{template "time" .CreatedAt}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{else}}<p class="muted">No verification yet.</p>{{end}}
+{{end}}
+
+{{/* The analysis: summary, fit problems with their closest fit, planned changes. Data: importView. */}}
+{{define "import-plan"}}{{$pl := .Plan}}
+<section class="card stack" id="import-plan">
+  <div class="card-head"><h2>Analysis</h2> <span class="hint push">{{.Model}} · round {{.Import.Rounds}}</span></div>
+  <p>{{$pl.Summary}}</p>
+  {{with $pl.Stack}}<p class="small"><strong>Stack:</strong> {{.}}</p>{{end}}
+  {{if $pl.Fit}}
+  <h3>Fit with Copperforge</h3>
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Problem</th><th>Closest fit</th></tr></thead>
+    <tbody>{{range $pl.Fit}}<tr><td>{{.Issue}}</td><td>{{.Proposal}}</td></tr>{{end}}</tbody>
+  </table></div>
+  {{else}}<p class="small muted">No fit problems found.</p>{{end}}
+  {{with $pl.Rework}}<h3>Planned changes</h3><ul class="small">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+</section>
+{{end}}

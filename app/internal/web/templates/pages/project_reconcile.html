@@ -1,0 +1,227 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{/* Project reconcile (issue #178). Data: reconcileView. One section per phase, as in the import wizard; while
+     Claude analyzes or the run works, #reconcile-main polls the page and swaps itself. */}}
+{{$v := .Data}}{{$p := $v.Project}}{{$i := $v.Import}}
+<div class="page-head">
+  <div><h1>Reconcile {{$p.Name}}</h1>
+    <div class="muted small"><a href="/projects/{{$p.ID}}">Project page</a>{{if not $v.Idle}} · {{if eq $i.Scope "full"}}full restructure{{else}}only what Copperforge needs{{end}}{{end}}</div>
+  </div>
+  <div class="actions">
+    {{if not $v.Idle}}
+    <form method="post" action="{{$v.Base}}/discard"
+      hx-confirm="Discard the reconcile? Its run is canceled, what you have not accepted is dropped, and the project is unlocked. The run branch is kept.">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <input type="hidden" name="confirm" value="yes">
+      <button class="danger" type="submit">Discard</button>
+    </form>
+    {{end}}
+  </div>
+</div>
+
+<div id="reconcile-main" class="stack" {{if or $v.Analyzing (eq $i.Phase "rework")}}hx-get="{{$v.Base}}" hx-trigger="every 4s"
+  hx-select="#reconcile-main" hx-target="this" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap"{{end}}>
+{{if $v.Idle}}
+{{if $v.Last}}
+<section class="card stack" id="reconcile-done">
+  <div class="card-head"><h2>Last reconcile</h2> <span class="muted small">ended {{template "time" $i.UpdatedAt}}</span></div>
+  <ul class="small">
+    <li>Repository changes: {{template "reconcile-state" $i.CodeState}}{{with $i.MergeCommit}} {{template "commit-link" (dict "P" $p.ID "H" . "Inside" true)}}{{end}}</li>
+    <li>Containers: {{template "reconcile-state" $i.TemplateState}}</li>
+    {{with $v.Run}}<li>Run: <a href="/runs/{{.ID}}">#{{.ID}}</a> {{template "status" .Status}}</li>{{end}}
+  </ul>
+  {{if and $i.HealthURL (or (eq $i.CodeState "accepted") (eq $i.TemplateState "accepted"))}}<p class="small muted">The trial was checked at <code>{{$i.HealthURL}}</code>. Set the health check URLs on the <a href="/projects/{{$p.ID}}/deploy">Deploy</a> tab to keep checking it on every deployment.</p>{{end}}
+</section>
+{{end}}
+{{template "reconcile-begin" .}}
+{{else}}
+<ol class="import-steps small" aria-label="Reconcile steps">
+  <li {{if or (eq $i.Phase "analyzing") (eq $i.Phase "questions")}}aria-current="step"{{end}}>Analyze and answer</li>
+  <li {{if eq $i.Phase "ready"}}aria-current="step"{{end}}>Confirm</li>
+  <li {{if eq $i.Phase "rework"}}aria-current="step"{{end}}>Rework and test</li>
+  <li {{if eq $i.Phase "review"}}aria-current="step"{{end}}>Accept</li>
+</ol>
+{{with $v.PlanErr}}<div class="alert error small" role="alert">{{.}}</div>{{end}}
+{{if $v.Analyzing}}{{template "import-analyzing" $v}}{{end}}
+{{if and $v.Plan (or (eq $i.Phase "questions") (eq $i.Phase "ready"))}}{{template "import-plan" $v}}{{end}}
+{{if eq $i.Phase "questions"}}{{template "import-questions" (dict "V" $v "CSRF" $.CSRF)}}{{end}}
+{{if eq $i.Phase "ready"}}{{template "reconcile-confirm" .}}{{end}}
+{{if or (eq $i.Phase "rework") (eq $i.Phase "review")}}
+<section class="card stack" id="reconcile-run">
+  <div class="card-head">
+    <h2>Rework and verification</h2>
+    {{with $v.Run}}{{template "status" .Status}} <a class="push small" href="/runs/{{.ID}}">Run #{{.ID}}</a>{{end}}
+  </div>
+  {{if eq $i.Phase "rework"}}<p class="small muted">{{$v.Model}} reworks the repository on its own branch{{if $v.DevNode}}, runs the tests in a test container and deploys each candidate with the proposed containers to {{$v.DevNode}} (security reviewed){{end}}. This page updates by itself.</p>{{end}}
+  {{with $v.Blocker}}<div class="alert warn small">Waiting for <a href="/runs/{{.}}">run #{{.}}</a> to end: a project runs one at a time.</div>{{end}}
+  {{if $v.DevNode}}{{template "import-verifications" $v}}{{else}}<p class="small muted">The project has no dev node, so nothing is tested.</p>{{end}}
+</section>
+{{end}}
+{{if eq $i.Phase "review"}}{{template "reconcile-review" .}}{{end}}
+{{end}}
+</div>
+{{end}}
+
+{{define "reconcile-state"}}{{if eq . "accepted"}}<span class="badge s-succeeded">accepted</span>{{else if eq . "rejected"}}<span class="badge s-canceled">rejected</span>{{else if eq . "none"}}<span class="muted">nothing to change</span>{{else}}<span class="badge s-awaiting_approval">to decide</span>{{end}}{{end}}
+
+{{/* The start form. Data: the page data. */}}
+{{define "reconcile-begin"}}{{$v := .Data}}{{$p := $v.Project}}
+<form class="card stack" id="reconcile-begin" method="post" action="{{$v.Base}}"
+  hx-confirm="Start the reconcile? The project's other runs, merges, uploads, container changes, syncs and promotion wait until it ends. This may require API usage credits.">
+  <div class="card-head"><h2>{{if $v.Last}}Reconcile again{{else}}Make the project fit Copperforge{{end}}</h2></div>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="confirm" value="yes">
+  <p class="small muted">{{$v.Model}} checks the repository and the containers against how Copperforge runs apps and asks you what it cannot decide. It then reworks the repository on a new branch, tests it, and shows you the changes and the proposed containers to accept here. <code>{{$p.DefaultBranch}}</code>, production and the current containers stay as they are until you accept.</p>
+  <fieldset class="stack">
+    <legend>Scope</legend>
+    <label class="checkbox"><input type="radio" name="scope" value="minimal" checked>
+      <span><strong>Only what Copperforge needs</strong> <span class="hint">— Dockerfile, health check, configuration from the environment, data volume, ignore files and docs</span></span></label>
+    <label class="checkbox"><input type="radio" name="scope" value="full">
+      <span><strong>Full restructure</strong> <span class="hint">— also reorganizes folders and files</span></span></label>
+  </fieldset>
+  <div>
+    <label for="rc-notes">Anything Claude should know <span class="hint">(optional)</span></label>
+    <textarea id="rc-notes" name="notes" maxlength="4000"></textarea>
+  </div>
+  {{if not $v.DevNode}}<div class="alert warn small">The project has no dev node, so the result cannot be tested before you accept it. Pick one on the <a href="/projects/{{$p.ID}}/deploy">Deploy</a> tab first if you can.</div>
+  {{else if $v.DevProblem}}<div class="alert warn small">The result must be tested on {{$v.DevNode}}, but {{$v.DevProblem}}.</div>{{end}}
+  <div class="actions">
+    {{if $v.CanAnalyze}}<button type="submit">Start reconcile</button>
+    {{else}}<span class="small">No Anthropic API key is set: add one on the <a href="/settings">Settings</a> page.</span>{{end}}
+  </div>
+</form>
+{{end}}
+
+{{/* The confirm form: containers, tests, health check. Data: the page data. */}}
+{{define "reconcile-confirm"}}{{$v := .Data}}{{$p := $v.Project}}{{$f := $v.Form}}{{$c := $f.Get "containers"}}
+<form class="card stack" id="reconcile-confirm" method="post" action="{{$v.Base}}/start">
+  <div class="card-head"><h2>Confirm and start</h2></div>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <p class="small muted">Starts the rework on a new branch from <code>{{$p.DefaultBranch}}</code>. {{if $v.DevNode}}Each candidate runs the tests, then goes to {{$v.DevNode}} for a security-reviewed trial with its health check (at most 4 tries per run).{{else}}Without a dev node it is not tested.{{end}}</p>
+  {{with index $f.Errors "dev"}}<div class="alert error small">{{.}}</div>{{end}}
+  {{with index $f.Errors "run"}}<div class="alert error small">{{.}}</div>{{end}}
+  <fieldset class="stack">
+    <legend>Containers</legend>
+    <label class="checkbox"><input type="radio" name="containers" value="proposal" {{if eq $c "proposal"}}checked{{end}} {{if not (and $v.Plan $v.Plan.Containers)}}disabled{{end}}>
+      <span><strong>Claude's proposal</strong> <span class="hint">— {{if and $v.Plan $v.Plan.Containers}}{{$v.Plan.Containers.Summary}}{{else if and $v.Plan $v.Plan.ContainersErr}}could not be used ({{$v.Plan.ContainersErr}}){{else}}none{{end}}</span></span></label>
+    <label class="checkbox"><input type="radio" name="containers" value="keep" {{if eq $c "keep"}}checked{{end}}>
+      <span><strong>Keep the current containers</strong></span></label>
+    {{template "field-error" index $f.Errors "containers"}}
+    <div class="form-grid">
+      {{range $k := list "dev_port" "prod_port"}}
+      <div>
+        <label for="rc-{{$k}}">{{if eq $k "dev_port"}}Dev port{{else}}Prod port{{end}} <span class="hint">— the app's public port, for the proposal</span></label>
+        <input id="rc-{{$k}}" name="{{$k}}" type="number" min="1" max="65535" value="{{$f.Get $k}}">
+        {{template "field-error" index $f.Errors $k}}
+      </div>
+      {{end}}
+    </div>
+  </fieldset>
+  {{with $v.Proposal}}
+  <details id="reconcile-proposed"><summary>What the proposal changes in the compose files</summary>{{template "diff-body" .Diff}}</details>
+  {{else}}{{with $v.TemplateErr}}<p class="small muted">The proposal cannot be shown yet: {{.}}</p>{{end}}{{end}}
+  <div>
+    <label for="rc-test-command">Test command <span class="hint">— run from the repository root in a test container; empty = no tests</span></label>
+    <textarea id="rc-test-command" name="test_command" class="mono" maxlength="1000" spellcheck="false">{{$f.Get "test_command"}}</textarea>
+    {{template "field-error" index $f.Errors "test_command"}}
+  </div>
+  <div>
+    <label for="rc-health">Health check path <span class="hint">— must answer 200 on the dev node; empty = the project's own check, if any</span></label>
+    <input id="rc-health" name="health_path" type="text" class="mono" value="{{$f.Get "health_path"}}" maxlength="300" spellcheck="false">
+    {{template "field-error" index $f.Errors "health_path"}}
+  </div>
+  <label class="checkbox"><input type="checkbox" name="confirm" value="yes" required {{if eq ($f.Get "confirm") "yes"}}checked{{end}}>
+    <span>The plan is right</span></label>
+  {{template "field-error" index $f.Errors "confirm"}}
+  <div class="actions"><button type="submit">Start the rework</button></div>
+</form>
+{{end}}
+
+{{/* The review: both parts with their diffs and decisions. Data: the page data. */}}
+{{define "reconcile-review"}}{{$v := .Data}}{{$p := $v.Project}}{{$i := $v.Import}}
+<section class="card stack" id="reconcile-review">
+  <div class="card-head"><h2>Accept the result</h2></div>
+  {{if $v.Nothing}}
+  <p class="small">The project already fits: there is nothing to change. Press Discard above to finish and unlock it.</p>
+  {{else if $v.Blocked}}<div class="alert warn small">Nothing can be accepted yet: {{$v.Blocked}}.</div>
+  {{else if $v.Untested}}<div class="alert warn small">The project has no dev node, so this result was not deployed or tested.</div>
+  {{else}}<p class="small">The last verification passed for these changes{{if $i.ProposalID}} with these containers{{end}}.</p>{{end}}
+  {{if and $v.Both (not $v.Blocked)}}
+  {{template "reconcile-decide" (dict "V" $v "CSRF" $.CSRF "Action" "accept" "Part" "both" "Label" "Accept both" "Confirm" (printf "Merge the changes into %s and replace the container template? The changes reach production when you promote; the containers apply to every later deployment, production included." $p.DefaultBranch))}}
+  <p class="small muted">Or decide them one by one below. They were {{if $v.Untested}}made{{else}}tested{{end}} together: accepting only one leaves a combination nobody tested.</p>
+  {{end}}
+</section>
+
+{{if ne $v.Code "none"}}
+<section class="card stack" id="reconcile-code">
+  <div class="card-head"><h2>Repository changes</h2> {{template "reconcile-state" $v.Code}} <span class="push small">{{template "diff-stat" $v.Diff}} in {{len $v.Diff.Files}} file(s)</span></div>
+  {{if eq $v.Code ""}}
+  <div class="actions">
+    {{if not $v.Blocked}}{{template "reconcile-decide" (dict "V" $v "CSRF" $.CSRF "Action" "accept" "Part" "code" "Label" "Accept the changes" "Secondary" $v.Both "Confirm" (printf "Merge the changes into %s?%s" $p.DefaultBranch (or (and (ne $v.Template "none") (ne $v.Template "accepted") " They were not tested with the current containers, only with the proposed ones.") "")))}}{{end}}
+    {{template "reconcile-decide" (dict "V" $v "CSRF" $.CSRF "Action" "reject" "Part" "code" "Label" "Reject the changes" "Secondary" true "Confirm" "Reject the repository changes? The run branch is kept.")}}
+  </div>
+  {{end}}
+  {{range $v.Diff.Files}}
+  <details class="diff-file">
+    <summary><code>{{.Path}}</code>
+      {{if .Deleted}}<span class="badge s-failed">deleted</span>{{else if .New}}<span class="badge s-succeeded">new</span>{{end}}
+      {{if or .Adds .Dels}}<span class="small">{{template "diff-stat" .}}</span>{{end}}</summary>
+    {{template "diff-body" .}}
+  </details>
+  {{end}}
+  {{with $v.Diff.Omitted}}<p class="small muted">{{.}} more changed file(s) are not shown.</p>{{end}}
+</section>
+{{end}}
+
+{{if ne $v.Template "none"}}
+<section class="card stack" id="reconcile-template">
+  <div class="card-head"><h2>Containers</h2> {{template "reconcile-state" $v.Template}}</div>
+  {{with $v.Proposal}}
+  {{with .Summary}}<p class="small">{{.}}</p>{{end}}
+  {{with .Problems}}<div class="alert error small">{{.}}</div>{{end}}
+  {{end}}
+  {{if eq $v.Template ""}}
+  <div class="actions">
+    {{if not $v.Blocked}}{{template "reconcile-decide" (dict "V" $v "CSRF" $.CSRF "Action" "accept" "Part" "template" "Label" "Accept the containers" "Secondary" $v.Both "Confirm" (printf "Replace the container template and commit its compose files to %s? It applies to every later deployment, production included.%s" $p.DefaultBranch (or (and (ne $v.Code "none") (ne $v.Code "accepted") " They were not tested with the current code, only with the changed one.") "")))}}{{end}}
+    {{template "reconcile-decide" (dict "V" $v "CSRF" $.CSRF "Action" "reject" "Part" "template" "Label" "Reject the containers" "Secondary" true "Confirm" "Reject the proposed containers?")}}
+  </div>
+  {{end}}
+  {{with $v.Proposal}}{{template "diff-body" .Diff}}{{end}}
+</section>
+{{end}}
+
+{{if and (eq $i.CodeState "") (eq $i.TemplateState "")}}{{template "reconcile-continue" .}}{{end}}
+{{end}}
+
+{{/* One decision button. Data: dict V (reconcileView), CSRF, Action (accept/reject), Part (code/template/both), Label,
+     Confirm and Secondary. Without a dev node, accepting needs the untested box. */}}
+{{define "reconcile-decide"}}
+<form class="stack" method="post" action="{{.V.Base}}/parts/{{.Action}}" hx-confirm="{{.Confirm}}">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="confirm" value="yes">
+  <input type="hidden" name="part" value="{{.Part}}">
+  {{if and .V.Untested (eq .Action "accept")}}<label class="checkbox"><input type="checkbox" name="untested" value="yes" required> <span>I accept that this is untested</span></label>{{end}}
+  <div class="actions"><button type="submit" class="{{if .Secondary}}secondary{{end}}">{{.Label}}</button></div>
+</form>
+{{end}}
+
+{{/* Continue in a new run with an optional note. Data: the page data. */}}
+{{define "reconcile-continue"}}{{$v := .Data}}
+<form class="card stack" id="reconcile-continue" method="post" action="{{$v.Base}}/continue" hx-confirm="Start another run that continues from this one? It may use API credits.">
+  <div class="card-head"><h2>Not right yet?</h2></div>
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="confirm" value="yes">
+  {{with $v.Suggested}}
+  <div class="alert warn small">The run proposed other containers. They were not used or tested.</div>
+  {{with .Summary}}<p class="small">{{.}}</p>{{end}}
+  {{with .Problems}}<div class="alert error small">{{.}}</div>{{end}}
+  <details><summary>What they change from the project's current containers</summary>{{template "diff-body" .Diff}}</details>
+  <label class="checkbox"><input type="checkbox" name="adopt" value="{{.ID}}" {{if .Problems}}disabled{{end}}> <span>Use these containers in the next run</span></label>
+  {{end}}
+  <div>
+    <label for="rc-note">Note for the next run <span class="hint">(optional) — what to fix or change</span></label>
+    <textarea id="rc-note" name="note" maxlength="2000"></textarea>
+  </div>
+  <div class="actions"><button type="submit" class="secondary">Continue in a new run</button></div>
+</form>
+{{end}}

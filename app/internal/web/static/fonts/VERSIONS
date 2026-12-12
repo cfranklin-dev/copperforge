@@ -1,0 +1,8 @@
+Vendored web fonts (served by the app; no CDN at runtime). Issue #42.
+Variable woff2 files (wght 200-900), latin and latin-ext subsets, normal and italic.
+Licence: SIL Open Font License 1.1, see OFL.txt.
+To upgrade, download the new files from jsdelivr and update this list.
+
+source-sans-3-*.woff2    @fontsource-variable/source-sans-3@5.3.1    https://cdn.jsdelivr.net/npm/@fontsource-variable/source-sans-3@5.3.1/files/
+source-serif-4-*.woff2   @fontsource-variable/source-serif-4@5.3.1   https://cdn.jsdelivr.net/npm/@fontsource-variable/source-serif-4@5.3.1/files/
+source-code-pro-*.woff2  @fontsource-variable/source-code-pro@5.3.1  https://cdn.jsdelivr.net/npm/@fontsource-variable/source-code-pro@5.3.1/files/

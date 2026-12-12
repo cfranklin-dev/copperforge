@@ -1,0 +1,64 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+<div class="page-head"><h1>{{.Title}}</h1></div>
+{{$f := .Data}}{{$x := $f.Extra}}
+<form class="card stack" method="post" action="{{if $x.ID}}/projects/{{$x.ID}}{{else}}/projects{{end}}">
+  <div class="form-grid">
+    <div>
+      <label for="name">Name</label>
+      <input id="name" name="name" type="text" value="{{$f.Get "name"}}" required maxlength="100" autofocus>
+      {{template "field-error" index $f.Errors "name"}}
+    </div>
+    <div>
+      <label for="default_branch">Default branch</label>
+      <input id="default_branch" name="default_branch" type="text" value="{{$f.Get "default_branch"}}" required maxlength="100">
+      {{template "field-error" index $f.Errors "default_branch"}}
+    </div>
+  </div>
+  <div>
+    <label for="repo_url">Repository URL <span class="hint">(optional; without one the repository is local)</span></label>
+    <input id="repo_url" name="repo_url" type="text" inputmode="url" value="{{$f.Get "repo_url"}}" placeholder="https://git.example.com/org/repo.git">
+    {{template "field-error" index $f.Errors "repo_url"}}
+  </div>
+  <details {{if or (index $f.Errors "git_token") (index $f.Errors "git_username")}}open{{end}}>
+    <summary>Remote access</summary>
+    <div class="stack">
+      <label class="checkbox"><input type="checkbox" name="git_push" {{if eq ($f.Get "git_push") "on"}}checked{{end}}>
+        <span>Allow pushing run branches (<code>agentflow/run-&lt;id&gt;</code>) and the merged default branch to the remote; each push is confirmed by a person on the run page or the Branches tab</span></label>
+      <p class="hint">HTTPS remotes: enter an access token with permission to read and push code. SSH remotes
+        (<code>ssh://</code> or <code>git@host:path</code>): after saving, add the deploy key shown on the project page to your git server with write access.
+        On GitHub, Gitea and Forgejo the token also lets agents and the chat read the repository's issues and pull requests; with an SSH remote
+        that is all it is used for, so a read-only token (issues and pull requests) is enough.</p>
+      <div class="form-grid">
+        <div>
+          <label for="git_username">Username <span class="hint">(HTTPS, optional)</span></label>
+          <input id="git_username" name="git_username" type="text" autocomplete="off" value="{{$f.Get "git_username"}}" maxlength="200">
+          {{template "field-error" index $f.Errors "git_username"}}
+        </div>
+        <div>
+          <label for="git_token">Access token <span class="hint">{{if $x.TokenSet}}(a token is saved; leave blank to keep it){{else}}(HTTPS git; issue and pull request reads){{end}}</span></label>
+          <input id="git_token" name="git_token" type="password" autocomplete="new-password" maxlength="2000">
+          {{template "field-error" index $f.Errors "git_token"}}
+        </div>
+      </div>
+      {{if $x.TokenSet}}<label class="checkbox"><input type="checkbox" name="git_token_clear"> Remove the saved token</label>{{end}}
+    </div>
+  </details>
+  <label class="checkbox"><input type="checkbox" name="agent_downloads" {{if eq ($f.Get "agent_downloads") "on"}}checked{{end}}>
+    <span>Let the Coder and the app builder download files from the internet <span class="hint">— any public https address; files are staged like their other changes and every download is logged</span></span></label>
+  <div>
+    <label for="description">Description</label>
+    <textarea id="description" name="description" maxlength="2000">{{$f.Get "description"}}</textarea>
+    {{template "field-error" index $f.Errors "description"}}
+  </div>
+  <div>
+    <label for="context">Context <span class="hint">— added to every model call for this project</span></label>
+    <textarea id="context" name="context" class="tall mono">{{$f.Get "context"}}</textarea>
+    {{template "field-error" index $f.Errors "context"}}
+  </div>
+  <div class="actions">
+    <button type="submit">Save project</button>
+    <a class="button secondary" href="{{if $x.ID}}/projects/{{$x.ID}}{{else}}/projects{{end}}">Cancel</a>
+  </div>
+</form>
+{{end}}

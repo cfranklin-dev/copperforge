@@ -1,0 +1,51 @@
+{{define "title"}}Setting up {{.Data.Project.Name}}{{end}}
+{{define "content"}}{{$v := .Data}}
+<div class="page-head">
+  <h1>Setting up {{$v.Project.Name}}</h1>
+  <div class="actions"><a class="button secondary" href="/projects/{{$v.Project.ID}}">Go to the project</a></div>
+</div>
+{{template "setup-status" .}}
+{{if $v.Users}}
+<form class="card stack" method="post" action="/projects/{{$v.Project.ID}}/setup/members" id="setup-members">
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <h2>Ticket portal access</h2>
+  {{range $v.Users}}
+  <label class="checkbox"><input type="checkbox" name="user" value="{{.ID}}" {{if index $v.Members .ID}}checked{{end}}>
+    <span>{{if .DisplayName}}{{.DisplayName}} <span class="muted">({{.Username}})</span>{{else}}{{.Username}}{{end}}</span></label>
+  {{end}}
+  <div class="actions"><button type="submit">Save portal access</button></div>
+</form>
+{{else}}
+<p class="small muted">No ticket portal users yet (<a href="/users">Users</a>).</p>
+{{end}}
+{{end}}
+
+{{/* The build and dev deployment status (issue #125), polled until it ends. */}}
+{{define "setup-status"}}{{$v := .Data}}
+<section class="card stack" id="setup-status" {{if not $v.Final}}hx-get="/projects/{{$v.Project.ID}}/setup/status" hx-trigger="every 3s" hx-target="#setup-status" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap"{{end}}>
+  <div class="card-head">
+    <h2>First build</h2>
+    {{with $v.Run}}{{template "status" .Status}}{{end}}
+  </div>
+  {{if eq $v.State "no_build"}}
+  <p>No build was started for this project. Start a workflow from its <a href="/projects/{{$v.Project.ID}}/workflows">Workflows</a> tab instead.</p>
+  {{else}}
+  <p class="small">Run <a href="/runs/{{$v.Run.ID}}">#{{$v.Run.ID}}</a>: the app builder writes the first version, which is committed and merged into the dev branch.</p>
+  {{end}}
+  {{if eq $v.State "building"}}<p class="small muted">Building… this page updates by itself.</p>
+  {{else if eq $v.State "build_failed"}}<div class="alert error small">The build did not finish ({{statusLabel $v.Run.Status}}). Open the <a href="/runs/{{$v.Run.ID}}">run</a> to see why and retry it.</div>
+  {{else if eq $v.State "no_dev_node"}}<div class="alert warn small">The first version is on the dev branch. No dev node was picked, so it is not deployed:
+    pick one on the project's <a href="/projects/{{$v.Project.ID}}/deploy">Deploy</a> tab.</div>
+  {{else if eq $v.State "deploys_off"}}<div class="alert warn small">The first version is on the dev branch. Deployments are off
+    (<a href="/settings#deployments">Settings → Deployments</a>, or the project's <a href="/projects/{{$v.Project.ID}}/deploy">Deploy</a> tab), so it is not deployed.</div>
+  {{else if eq $v.State "deploy_wait"}}
+    {{if $v.Stalled}}<div class="alert warn small">No dev deployment started after the build. Deploy it from the project's <a href="/projects/{{$v.Project.ID}}/deploy">Deploy</a> tab.</div>
+    {{else}}<p class="small muted">Built. Waiting for the dev deployment to start…</p>{{end}}
+  {{else if eq $v.State "deploying"}}<p class="small">Deploying to {{$v.DevNode}}: <a href="/deployments/{{$v.Deploy.ID}}">deployment #{{$v.Deploy.ID}}</a> ({{statusLabel $v.Deploy.Status}}).</p>
+  {{else if eq $v.State "blocked"}}<div class="alert error small">The security review blocked the dev deployment. See <a href="/deployments/{{$v.Deploy.ID}}">deployment #{{$v.Deploy.ID}}</a> for its findings.</div>
+  {{else if eq $v.State "deploy_failed"}}<div class="alert error small">The dev deployment did not succeed ({{statusLabel $v.Deploy.Status}}). See <a href="/deployments/{{$v.Deploy.ID}}">deployment #{{$v.Deploy.ID}}</a>; it can be troubleshot there.</div>
+  {{else if eq $v.State "live"}}<div class="alert ok">The first version runs on the dev node {{$v.DevNode}}.
+    {{with $v.DevURL}}Open it: <a href="{{.}}" target="_blank" rel="noopener" hx-boost="false">{{.}}</a>{{end}}</div>
+  {{end}}
+</section>
+{{end}}

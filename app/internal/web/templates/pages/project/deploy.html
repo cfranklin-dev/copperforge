@@ -1,0 +1,276 @@
+{{/* Deploy tab (issues #111, #126, #139): what the prod and dev nodes run
+     with Deploy buttons, the database, the deployment history and the
+     deployment settings. Promoting dev to prod is on the Branches tab
+     (branches-devprod). Data: the page data; .Data.Deploy is a deployTab. */}}
+{{define "project-tab-deploy"}}{{$p := .Data.Project}}{{$t := .Data.Deploy}}{{$c := $t.Config}}{{$st := $t.Prod}}{{$f := $t.Form}}
+{{if $t.DB}}<div class="two-col">{{end}}
+<section class="card stack" id="deploy-environments">
+  <div class="card-head">
+    <h2>Environments</h2>
+    {{if $t.On}}<span class="badge s-succeeded">deploys on promote</span>{{else}}<span class="badge s-canceled">deployments off</span>{{end}}
+    <div class="actions">
+      {{if and $t.On $st.ProdTip}}
+      <form method="post" action="/projects/{{$p.ID}}/deploy/run"
+        hx-confirm="Deploy {{$st.Prod}} ({{short $st.ProdTip}}) to production now?">
+        <input type="hidden" name="confirm" value="yes">
+        <button type="submit" {{if $t.Active}}disabled{{end}}>{{if $t.ProdBehind}}Deploy {{$st.Prod}}{{else}}Redeploy prod{{end}}</button>
+      </form>
+      {{end}}
+      {{if and $t.On $c.DevNodeID $st.DevTip}}
+      <form method="post" action="/projects/{{$p.ID}}/deploy/dev"
+        hx-confirm="Deploy {{$st.Dev}} ({{short $st.DevTip}}) to the dev node {{$t.DevNode}} now? Dev deployments you start are not security-reviewed.">
+        <input type="hidden" name="confirm" value="yes">
+        <button type="submit" class="secondary" {{if $t.Active}}disabled{{end}}>{{if $t.DevBehind}}Deploy to dev{{else}}Redeploy dev{{end}}</button>
+      </form>
+      {{end}}
+    </div>
+  </div>
+  {{if $t.Legacy}}<div class="alert warn small">Old SSH/cloud settings are no longer used: pick a prod <a href="/nodes">node</a> under Deployment settings.</div>{{end}}
+  {{if $t.KindUnavailable}}<div class="alert warn small">Type {{$t.ConfigKind}} cannot run on a node: add containers on the <a href="/projects/{{$p.ID}}/docker">Docker tab</a>.</div>{{end}}
+  {{if not $t.Global}}<div class="alert warn small">Deployments are off for this instance (<a href="/settings#deployments">Settings</a>); promoting still works.</div>
+  {{else if not $c.Enabled}}<div class="alert warn small">Deployments are off for this project (<a href="/projects/{{$p.ID}}/deploy#deploy-settings">Deployment settings</a>); promoting still works.</div>{{end}}
+  {{with $t.ProdErr}}<div class="alert warn small">Branches unavailable: {{.}}</div>{{end}}
+  {{with $t.Active}}<div class="alert small">Deployment <a href="/deployments/{{.ID}}">#{{.ID}}</a> of <code>{{.Short}}</code> is {{.Status}}.</div>{{end}}
+  {{template "prod-conflict-alert" (dict "P" $p "T" $t)}}
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Environment</th><th>Address</th><th>Runs</th><th></th></tr></thead>
+    <tbody>
+      <tr><td>prod{{with $t.ProdNode}} <code>{{.}}</code>{{end}}</td>
+        <td>{{template "deploy-tunnels" (dict "Hosts" $t.ProdTunnels "Node" $c.ProdNodeID)}}</td>
+        <td>{{with $t.Deployed}}<code title="{{.Commit}}">{{.Short}}</code> by <a href="/deployments/{{.ID}}">deployment #{{.ID}}</a> {{template "time" .FinishedAt}}{{else}}<span class="muted">nothing deployed yet</span>{{end}}</td>
+        <td class="num small">{{if $t.ProdBehind}}behind {{$st.Prod}}{{end}}</td></tr>
+      {{if $c.DevNodeID}}<tr><td>dev <code>{{$t.DevNode}}</code></td>
+        <td>{{template "deploy-tunnels" (dict "Hosts" $t.DevTunnels "Node" $c.DevNodeID)}}</td>
+        <td>{{with $t.DevDeployed}}<code title="{{.Commit}}">{{.Short}}</code> by <a href="/deployments/{{.ID}}">deployment #{{.ID}}</a> {{template "time" .FinishedAt}}{{else}}<span class="muted">nothing deployed yet</span>{{end}}</td>
+        <td class="num small">{{if $c.DevParked}}<span title="Prod runs the same commit, so the dev app is stopped and its tunnel routes are left out until the next dev deployment (issue #162)">stopped: same commit as prod</span>{{else if $t.DevBehind}}behind {{$st.Dev}}{{end}}</td></tr>{{end}}
+    </tbody>
+  </table></div>
+</section>
+
+{{/* The managed database (issue #127): each environment's PostgreSQL, its
+     last nightly backup and dumps for download. Making a dump is an htmx
+     post (confirmed); while it runs a leaf element polls the tab; the
+     download is a plain form (hx-boost="false", so the browser saves the
+     file) and works once. */}}
+{{if $t.DB}}
+<section class="card stack" id="deploy-database">
+  <div class="card-head">
+    <h2>Database</h2> <span class="badge s-succeeded">PostgreSQL {{$c.DBMajor}}</span>
+  </div>
+  <p class="small muted">Password: <code>~coppersmith/{{$t.DBState}}/password</code> on each node.</p>
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Environment</th><th>Node</th><th>Last nightly backup</th><th></th></tr></thead>
+    <tbody>
+    {{range $t.DB}}
+    <tr>
+      <td>{{.Env}}</td>
+      <td>{{with .Node}}<code>{{.}}</code>{{else}}<span class="muted">unknown</span>{{end}}</td>
+      <td>{{with .Backup}}{{template "time" .At}}
+        {{- if .OK}} <span class="small muted">{{.Detail}}</span>{{else}} <span class="badge s-failed">failed</span> <span class="small">{{.Error}}</span>{{end}}
+        {{- else}}<span class="muted">none yet</span>{{end}}</td>
+      <td class="num"><div class="actions">
+        {{with .Job}}
+        {{if .Running}}<span class="small muted" id="db-dump-{{.Env}}" hx-get="/projects/{{$p.ID}}/deploy/db/dump" hx-trigger="every 2s"
+          hx-target="#deploy-database" hx-select="#deploy-database" hx-swap="outerHTML">Making a dump…</span>
+        {{else if not .Error}}
+        <form method="post" action="/projects/{{$p.ID}}/deploy/db/download" hx-boost="false">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <input type="hidden" name="env" value="{{.Env}}">
+          <button type="submit" class="small">Download dump ({{.SizeText}})</button>
+        </form>
+        {{end}}
+        {{end}}
+        <form method="post" action="/projects/{{$p.ID}}/deploy/db/dump"
+          hx-confirm="Make a fresh pg_dump of the {{.Env}} database on {{.Node}} and offer it for download? The file holds all of the app's data: keep it safe. The download is logged, works once and waits {{$t.DumpWait}}.">
+          <input type="hidden" name="env" value="{{.Env}}">
+          <input type="hidden" name="confirm" value="yes">
+          <button type="submit" class="secondary small" {{if and .Job .Job.Running}}disabled{{end}}>Make a dump</button>
+        </form>
+      </div></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{range $t.DB}}{{with .Job}}{{if and (not .Running) .Error}}<div class="alert error small">The dump of the {{.Env}} database failed: {{.Error}}</div>{{end}}{{end}}{{end}}
+</section>
+</div>
+{{end}}
+
+<section class="card stack" id="deploy-history">
+  <h2>Deployments</h2>
+  {{if $t.History}}
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>#</th><th>Commit</th><th>To</th><th>Trigger</th><th>Status</th><th>Review</th><th>Started</th><th class="num">Took</th></tr></thead>
+    <tbody>
+    {{range $t.History}}
+    <tr>
+      <td><a href="/deployments/{{.ID}}">#{{.ID}}</a></td>
+      <td><code title="{{.Commit}}">{{.Short}}</code></td>
+      <td>{{.Env}}{{with .Host}} <span class="muted small">{{.}}</span>{{end}}</td>
+      <td>{{.Trigger}}{{with .Actor}} <span class="muted small">by {{.}}</span>{{end}}</td>
+      <td><span class="badge s-{{.Badge}}">{{.Status}}</span></td>
+      <td>{{with .ReviewStatus}}{{.}}{{else}}<span class="muted">—</span>{{end}}{{with .ReviewFindings}} <span class="muted small">({{len .}} finding(s))</span>{{end}}</td>
+      <td>{{template "time" .CreatedAt}}</td>
+      <td class="num">{{with .Duration $t.Now}}{{.}}{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{else}}<p class="muted">No deployments yet.</p>{{end}}
+</section>
+
+{{/* Deployment settings. The autofill button (issue #115) sits in the
+     summary, so it works while the section is folded; it posts the form
+     (hx-include, without the API token, which the handler drops) and the
+     reply opens the section. */}}
+<details class="card fold" id="deploy-settings" {{if or $f.Errors (not $c.Enabled) $t.Autofill $t.Editing}}open{{end}}>
+  <summary><span class="fold-title">Deployment settings</span>
+    <span class="hint">{{if $c.Enabled}}on{{else}}off{{end}} · {{$t.ConfigKind}} · prod {{with $t.ProdNode}}<code>{{.}}</code>{{else}}no node{{end}}{{with $t.DevNode}} · dev <code>{{.}}</code>{{end}} · block on {{$c.BlockOn}}</span>
+    <button type="button" class="secondary small push" {{if or (not $t.CanReview) (and $t.Autofill $t.Autofill.Running)}}disabled{{end}}
+        hx-post="/projects/{{$p.ID}}/deploy/autofill" hx-vals='{"confirm": "yes"}' hx-include="#deploy-form"
+        hx-target="#deploy-settings" hx-select="#deploy-settings" hx-swap="outerHTML" hx-disabled-elt="this"
+        hx-confirm="{{$t.AutofillModel}} reads this project's file listing, documentation and build files (compose files and Dockerfiles included) and suggests the app directory and health check URL, and the containers as a container template proposal on the Docker tab. This may require API usage credits. The suggestion replaces the app directory and health check URL in the form; the nodes, prod branch and review policy are left as they are. Nothing is saved until you press Save, and the proposal changes nothing until you accept it.">Autofill with Claude</button></summary>
+  <form method="post" action="/projects/{{$p.ID}}/deploy" class="fold-body stack" id="deploy-form">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    {{with $t.Autofill}}
+    {{if .Running}}<div class="alert small" id="deploy-autofill-result"
+      hx-get="/projects/{{$p.ID}}/deploy/autofill" hx-trigger="every 2s" hx-target="#deploy-settings" hx-select="#deploy-settings" hx-swap="outerHTML">
+      {{$t.AutofillModel}} is reading the repository (a minute or two); the form is then refilled, replacing edits made meanwhile.</div>
+    {{else if .Error}}<div class="alert error small" id="deploy-autofill-result">Autofill failed: {{.Error}}</div>
+    {{else if .Done}}<div class="alert warn small stack" id="deploy-autofill-result">
+      <p><strong>Suggested by {{$t.AutofillModel}}, not saved yet.</strong> Review every field before you press Save.</p>
+      {{with .Notes}}<p>{{.}}</p>{{end}}
+    </div>{{end}}
+    {{end}}
+    <label class="checkbox"><input type="checkbox" name="enabled" {{if $f.Get "enabled"}}checked{{end}}> <span>Deploy this project when <code>{{$p.DefaultBranch}}</code> is promoted</span></label>
+    {{/* The containers, ports and database are the container template's
+         (issue #143): the Docker tab edits them. */}}
+    <p class="small" id="deploy-containers">Containers, ports and database: <a href="/projects/{{$p.ID}}/docker">Docker tab</a>{{if $c.StaticPort}}: primary public port <code>{{$c.StaticPort}}</code> on prod, <code>{{$c.PortFor "dev"}}</code> on dev{{end}}{{if $c.DatabaseOn}}, PostgreSQL {{$c.DBMajor}}{{end}}.</p>
+    <div class="form-grid">
+      <div>
+        <label for="dp-prod-node">Prod node</label>
+        <select id="dp-prod-node" name="prod_node">
+          <option value="0">none</option>
+          {{range $t.ProdNodes}}<option value="{{.ID}}" {{if eq (printf "%d" .ID) ($f.Get "prod_node")}}selected{{end}}{{if .Disabled}} disabled{{end}}>{{.Name}}{{with .Disabled}} ({{.}}){{end}}</option>{{end}}
+        </select>
+        {{template "field-error" index $f.Errors "prod_node"}}
+      </div>
+      <div>
+        <label for="dp-dev-node">Dev node <span class="hint">(optional)</span></label>
+        <select id="dp-dev-node" name="dev_node">
+          <option value="0">none</option>
+          {{range $t.DevNodes}}<option value="{{.ID}}" {{if eq (printf "%d" .ID) ($f.Get "dev_node")}}selected{{end}}{{if .Disabled}} disabled{{end}}>{{.Name}}{{with .Disabled}} ({{.}}){{end}}</option>{{end}}
+        </select>
+        {{template "field-error" index $f.Errors "dev_node"}}
+      </div>
+      <div>
+        <label for="dp-prod">Prod branch</label>
+        <input id="dp-prod" name="prod_branch" value="{{$f.Get "prod_branch"}}" maxlength="100" spellcheck="false">
+        {{template "field-error" index $f.Errors "prod_branch"}}
+      </div>
+    </div>
+    <div class="form-grid">
+    <div>
+      <label for="dp-dir">App directory <span class="hint">(unique per node)</span></label>
+      <input id="dp-dir" name="deploy_dir" value="{{$f.Get "deploy_dir"}}" maxlength="63" spellcheck="false" class="mono">
+      {{template "field-error" index $f.Errors "deploy_dir"}}
+    </div>
+    <div>
+      <label for="dp-health">Health check URL <span class="hint">(optional)</span></label>
+      <input id="dp-health" name="health_url" value="{{$f.Get "health_url"}}" maxlength="500" spellcheck="false" placeholder="https://app.example.com/healthz">
+      {{template "field-error" index $f.Errors "health_url"}}
+    </div>
+    <div>
+      <label for="dp-dev-health">Dev health check URL <span class="hint">(optional)</span></label>
+      <input id="dp-dev-health" name="dev_health_url" value="{{$f.Get "dev_health_url"}}" maxlength="500" spellcheck="false" placeholder="https://dev.example.com/healthz">
+      {{template "field-error" index $f.Errors "dev_health_url"}}
+    </div>
+    </div>
+    <div>
+      <label for="dp-block">Security review <span class="hint">(by {{$t.ReviewModel}}{{if not $t.CanReview}}; needs an Anthropic API key{{end}})</span></label>
+      <select id="dp-block" name="block_on">
+        <option value="critical" {{if eq ($f.Get "block_on") "critical"}}selected{{end}}>Block on critical findings</option>
+        <option value="high" {{if eq ($f.Get "block_on") "high"}}selected{{end}}>Block on high or critical findings</option>
+        <option value="medium" {{if eq ($f.Get "block_on") "medium"}}selected{{end}}>Block on medium, high or critical findings (default)</option>
+        <option value="none" {{if eq ($f.Get "block_on") "none"}}selected{{end}}>Findings never block (record them only)</option>
+      </select>
+      {{template "field-error" index $f.Errors "block_on"}}
+      <label class="checkbox"><input type="checkbox" name="skip_review" {{if $f.Get "skip_review"}}checked{{end}}> <span>Skip the security review</span></label>
+    </div>
+    {{/* Issue #165: off by default; the agent's commands run only in a
+         throwaway container on the dev node. */}}
+    <div>
+      <label class="checkbox"><input type="checkbox" name="test_containers" {{if $f.Get "test_containers"}}checked{{end}}> <span>Let agent steps with dev node tools run commands in test containers on the dev node</span></label>
+      <p class="hint">A throwaway rootless container per step, with internet but no private-network access. Commands are not reviewed, and any workflow with dev node tools can run them, ticket-triggered ones included.</p>
+    </div>
+    {{if not $t.CanReview}}<p class="hint">Autofill needs an Anthropic API key.</p>{{end}}
+    <div class="actions"><button type="submit">Save deployment settings</button></div>
+  </form>
+</details>
+{{end}}
+
+{{/* Dev and prod branches with Promote (issues #111, #139), on the Branches
+     tab. Promote merges dev into prod and, when deployments are on, deploys
+     the new prod commit. Data: dict P (project), T (deployTab). */}}
+{{define "branches-devprod"}}{{$p := .P}}{{$t := .T}}{{$st := $t.Prod}}
+<section class="card stack" id="branches-devprod">
+  <div class="card-head">
+    <h2>Dev and prod</h2>
+    {{if $t.On}}<span class="badge s-succeeded">deploys on promote</span>{{end}}
+    <div class="actions">
+      <form method="post" action="/projects/{{$p.ID}}/deploy/promote"
+        hx-confirm="Promote {{$st.Dev}} to {{$st.Prod}}{{if $st.Ahead}} ({{$st.Ahead}} commit(s)){{end}}?{{if and $t.Remote $t.AllowPush}} {{$st.Prod}} is pushed to the remote.{{end}}{{if $t.On}} The new {{$st.Prod}} commit is then reviewed by {{$t.ReviewModel}} and deployed to production.{{end}}">
+        <input type="hidden" name="confirm" value="yes">
+        <button type="submit" {{if or $t.Active (not $st.DevTip)}}disabled{{end}}>Promote {{$st.Dev}} to {{$st.Prod}}</button>
+      </form>
+    </div>
+  </div>
+  {{if and $t.Remote (not $t.AllowPush)}}<p class="small muted">Pushing is off on the <a href="/projects/{{$p.ID}}/git">Git configuration</a> tab, so <code>{{$st.Prod}}</code> stays local.</p>{{end}}
+  {{with $t.ProdErr}}<div class="alert warn small">Branches unavailable: {{.}}</div>{{end}}
+  {{with $t.Active}}<div class="alert small">Deployment <a href="/deployments/{{.ID}}">#{{.ID}}</a> of <code>{{.Short}}</code> is {{.Status}}; promote when it has finished.</div>{{end}}
+  {{template "prod-conflict-alert" (dict "P" $p "T" $t)}}
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Branch</th><th>Tip</th><th></th><th></th></tr></thead>
+    <tbody>
+      <tr><td>dev <code>{{$st.Dev}}</code></td>
+        <td>{{with $st.DevTip}}{{template "commit-link" (dict "P" $p.ID "H" .)}} {{truncate 80 $st.DevSubject}}{{else}}<span class="muted">no commits yet</span>{{end}}</td>
+        <td class="num small">{{if $st.Ahead}}{{$st.Ahead}} commit(s) not in prod{{else if $st.DevTip}}<span class="muted">in prod</span>{{end}}</td>
+        <td class="num"><a class="button secondary small" href="/projects/{{$p.ID}}/branches/dev/files">Files and upload</a></td></tr>
+      <tr><td>prod <code>{{$st.Prod}}</code></td>
+        <td>{{with $st.ProdTip}}{{template "commit-link" (dict "P" $p.ID "H" .)}} {{truncate 80 $st.ProdSubject}}{{else}}<span class="muted">not created yet</span>{{end}}</td>
+        <td class="num small">{{if $t.ProdBehind}}not deployed{{else if and $st.ProdTip $t.Deployed}}<span class="muted">deployed</span>{{end}}</td>
+        <td class="num">{{if $st.ProdTip}}<a class="button secondary small" href="/projects/{{$p.ID}}/branches/prod/files">Files and upload</a>{{end}}</td></tr>
+    </tbody>
+  </table></div>
+</section>
+{{end}}
+
+{{/* An environment's Cloudflare tunnel hostnames (issue #142) on the Environments card.
+     Data: dict Hosts ([]string), Node (the environment's node ID, 0 = none). */}}
+{{/* The promote conflict alert with its two resolve buttons (issue #166), on the
+     Branches tab's Dev and prod card and the Deploy tab's Environments card.
+     Data: dict P (project), T (deployTab). */}}
+{{define "prod-conflict-alert"}}{{$p := .P}}{{$t := .T}}{{$st := $t.Prod}}
+{{with $t.ProdConflict}}
+  <div class="alert warn small stack" id="prod-conflict">
+    <p><code>{{$st.Prod}}</code> conflicts with <code>{{$st.Dev}}</code> in {{range $i, $f := .}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}}, so Promote stops.
+      Resolve by merging <code>{{$st.Prod}}</code> into <code>{{$st.Dev}}</code>.</p>
+    <div class="actions">
+      <a class="button secondary small" href="/projects/{{$p.ID}}/deploy/conflict">Resolve by hand…</a>
+      <form method="post" action="/projects/{{$p.ID}}/deploy/conflict/resolve"
+        hx-confirm="Start a run in which Copperforge's built-in merge resolver merges {{$st.Prod}} into {{$st.Dev}} and resolves the conflicts? You approve its diff before it is merged; nothing is pushed or promoted.">
+        <input type="hidden" name="confirm" value="yes">
+        <button type="submit" class="small secondary">Resolve with Claude…</button>
+      </form>
+    </div>
+  </div>
+{{else}}{{with $t.ProdConflictErr}}
+  <div class="alert warn small" id="prod-conflict">Could not check whether <code>{{$st.Prod}}</code> conflicts with <code>{{$st.Dev}}</code>: {{.}}.
+    If Promote stops on a conflict, <a href="/projects/{{$p.ID}}/deploy/conflict">open the conflict page</a>.</div>
+{{end}}{{end}}
+{{end}}
+
+{{define "deploy-tunnels"}}
+{{- range $i, $h := .Hosts}}{{if $i}}, {{end}}<a href="https://{{$h}}" hx-boost="false" target="_blank" rel="noopener">{{$h}}</a>{{end}}
+{{- if .Node}} <a class="small" href="/nodes/{{.Node}}/tunnels">{{if .Hosts}}tunnels{{else}}add a tunnel{{end}}</a>{{else if not .Hosts}}<span class="muted">none</span>{{end}}
+{{- end}}

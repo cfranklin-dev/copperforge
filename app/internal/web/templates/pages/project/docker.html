@@ -1,0 +1,308 @@
+{{/* Docker tab (issue #143): the project's container template (services,
+     storage, networks, exposed ports, the managed database), its compiled
+     compose files and the proposals runs made. Data: the page data;
+     .Data.Docker is a dockerTab. */}}
+{{define "project-tab-docker"}}{{$p := .Data.Project}}{{$t := .Data.Docker}}{{$f := $t.Form}}
+<section class="card stack" id="docker-template">
+  <div class="card-head">
+    <h2>Container template</h2>
+    {{if $t.Has}}<span class="badge">{{len $t.Spec.Services}} service(s)</span>{{end}}
+    {{with $t.PendingCount}}<span class="badge s-awaiting_approval">{{.}} proposal(s) waiting</span>{{end}}
+  </div>
+  <p class="small muted">Compiled to compose files on <code>{{$p.DefaultBranch}}</code>; runs rootless in <code>~/apps/{{$t.Dir}}</code>. Secrets go in that directory's <code>.env</code> on the node, never here.</p>
+  {{with $t.Error}}<div class="alert error small">{{.}}</div>{{end}}
+  {{if $t.Has}}
+  {{if $t.Drift}}<div class="alert warn small">The compose files on <code>{{$p.DefaultBranch}}</code> differ from the template; deployments use the template. <strong>Recompile</strong> below to bring the branch in step.</div>
+  {{else if $t.Missing}}<div class="alert small">The compose files are not committed yet; saving or recompiling commits them.</div>{{end}}
+  {{with index $f.Errors "template"}}{{if ne $t.FormFor "service"}}{{if ne $t.FormFor "storage"}}<div class="alert error small">{{.}}</div>{{end}}{{end}}{{end}}
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Service</th><th>Runs</th><th>Ports</th><th>Mounts</th><th>Container on the nodes</th><th></th></tr></thead>
+    <tbody>
+    {{range $t.Spec.Services}}
+    <tr id="docker-service-{{.Name}}">
+      <td><strong>{{.Name}}</strong>{{if .Database}} <span class="badge">database</span>{{end}}</td>
+      <td>{{if eq .Source "build"}}build <code>{{.Context}}/{{.Dockerfile}}</code>{{else}}<code>{{.Image}}</code>{{end}}</td>
+      <td>{{range .Ports}}<code>{{.Container}}/{{.Proto}}</code>{{if .Public}} → {{.Prod}}{{if .Dev}} (dev {{.Dev}}){{end}}{{if .Primary}} <span class="muted small">primary</span>{{end}}{{else}} <span class="muted small">private</span>{{end}} {{else}}<span class="muted">—</span>{{end}}</td>
+      <td>{{range .Mounts}}<code>{{.Target}}</code> <span class="muted small">{{.Kind}}{{with .Source}} {{.}}{{end}}</span> {{else}}<span class="muted">—</span>{{end}}</td>
+      <td><code>{{$t.Container .Name}}</code></td>
+      <td class="num"><div class="actions">
+        <a class="button secondary small" href="/projects/{{$p.ID}}/docker?edit={{.Name}}#docker-edit">Edit</a>
+        <form method="post" action="/projects/{{$p.ID}}/docker/services/{{.Name}}/delete" hx-confirm="Remove the service {{.Name}} from the template? Its container stops at the next deployment; volumes are kept.">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <input type="hidden" name="confirm" value="yes">
+          <button type="submit" class="danger small">Remove</button>
+        </form>
+      </div></td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{if $t.Spec.Postgres}}<p class="small">Managed PostgreSQL {{$t.Spec.Postgres}} (<code>{{$t.DBName}}</code>, no published port): <em>database</em> services reach it as host <code>db</code> via <code>DATABASE_URL</code>.</p>{{end}}
+  {{else}}
+  <p class="muted">No container template yet. Start from a preset below.</p>
+  {{end}}
+</section>
+
+{{if $t.Edit}}{{$sf := $t.ServiceForm}}
+<section class="card stack" id="docker-edit">
+  <div class="card-head"><h2>Service {{$t.Edit}}</h2><a class="button secondary small push" href="/projects/{{$p.ID}}/docker">Close</a></div>
+  <form method="post" action="/projects/{{$p.ID}}/docker/services/{{$t.Edit}}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="rows_p" value="{{$f.Get "rows_p"}}">
+    <input type="hidden" name="rows_m" value="{{$f.Get "rows_m"}}">
+    <input type="hidden" name="rows_e" value="{{$f.Get "rows_e"}}">
+    {{with index $f.Errors "template"}}<div class="alert error small">{{.}}</div>{{end}}
+    <div class="form-grid">
+      <div>
+        <label for="ds-name">Name</label>
+        <input id="ds-name" name="name" value="{{$f.Get "name"}}" maxlength="30" spellcheck="false" class="mono">
+        {{template "field-error" index $f.Errors "name"}}
+      </div>
+      <div>
+        <label for="ds-source">Runs</label>
+        <select id="ds-source" name="source">
+          <option value="build" {{if eq ($f.Get "source") "build"}}selected{{end}}>Built from the repository</option>
+          <option value="image" {{if eq ($f.Get "source") "image"}}selected{{end}}>A published image</option>
+        </select>
+        {{template "field-error" index $f.Errors "source"}}
+      </div>
+      <div>
+        <label for="ds-restart">Restart</label>
+        <select id="ds-restart" name="restart">
+          {{range $r := list "unless-stopped" "always" "on-failure" "no"}}<option value="{{$r}}" {{if eq $r ($f.Get "restart")}}selected{{end}}>{{$r}}</option>{{end}}
+        </select>
+      </div>
+      <div>
+        <label for="ds-memory">Memory limit <span class="hint">(MiB; blank = none)</span></label>
+        <input id="ds-memory" name="memory_mb" type="number" min="16" value="{{$f.Get "memory_mb"}}">
+        {{template "field-error" index $f.Errors "memory_mb"}}
+      </div>
+    </div>
+    <div class="form-grid">
+      <div>
+        <label for="ds-image">Image <span class="hint">(for a published image, e.g. <code>redis:8-alpine</code>)</span></label>
+        <input id="ds-image" name="image" value="{{$f.Get "image"}}" maxlength="255" spellcheck="false" class="mono">
+        {{template "field-error" index $f.Errors "image"}}
+      </div>
+      <div>
+        <label for="ds-context">Build context <span class="hint">(folder of the repository; <code>.</code> = root)</span></label>
+        <input id="ds-context" name="context" value="{{$f.Get "context"}}" maxlength="255" spellcheck="false" class="mono">
+      </div>
+      <div>
+        <label for="ds-dockerfile">Dockerfile <span class="hint">(relative to the context)</span></label>
+        <input id="ds-dockerfile" name="dockerfile" value="{{$f.Get "dockerfile"}}" maxlength="255" spellcheck="false" class="mono">
+      </div>
+    </div>
+    <div>
+      <label for="ds-command">Command <span class="hint">(optional; one argument per line, replaces the image's command)</span></label>
+      <textarea id="ds-command" name="command" rows="3" spellcheck="false" class="mono">{{$f.Get "command"}}</textarea>
+    </div>
+    <h3>Ports</h3>
+    <p class="small muted">Public ports are opened in the node's firewall; private ones only reach this project's services. Tunnels and health checks use the primary.</p>
+    {{template "field-error" index $f.Errors "ports"}}
+    <div class="table-wrap"><table class="compact">
+      <thead><tr><th>Container port</th><th>Protocol</th><th>Public</th><th>Host port</th><th>Dev host port</th><th>Primary</th></tr></thead>
+      <tbody>
+      {{range $i := $sf.Ports}}
+      <tr>
+        <td><input name="{{$t.FieldName "p" $i "container"}}" type="number" min="1" max="65535" value="{{$t.Field "p" $i "container"}}" aria-label="Container port">{{template "field-error" index $f.Errors ($t.FieldName "p" $i "container")}}</td>
+        <td><select name="{{$t.FieldName "p" $i "proto"}}" aria-label="Protocol"><option value="tcp">tcp</option><option value="udp" {{if eq ($t.Field "p" $i "proto") "udp"}}selected{{end}}>udp</option></select></td>
+        <td><label class="checkbox"><input type="checkbox" name="{{$t.FieldName "p" $i "public"}}" {{if $t.Field "p" $i "public"}}checked{{end}}> <span>public</span></label></td>
+        <td><div class="port-input"><input name="{{$t.FieldName "p" $i "prod"}}" type="number" min="1" max="65535" value="{{$t.Field "p" $i "prod"}}" aria-label="Host port"><button type="button" class="secondary small" hx-post="/projects/{{$p.ID}}/docker/services/{{$t.Edit}}" hx-include="closest form" hx-vals='{"random_port": "{{$t.FieldName "p" $i "prod"}}"}' hx-target="#docker-edit" hx-select="#docker-edit" hx-swap="outerHTML" title="Pick a random port that is free on the prod node">Random</button></div>{{template "field-error" index $f.Errors ($t.FieldName "p" $i "prod")}}</td>
+        <td><div class="port-input"><input name="{{$t.FieldName "p" $i "dev"}}" type="number" min="1" max="65535" value="{{$t.Field "p" $i "dev"}}" aria-label="Dev host port" placeholder="same"><button type="button" class="secondary small" hx-post="/projects/{{$p.ID}}/docker/services/{{$t.Edit}}" hx-include="closest form" hx-vals='{"random_port": "{{$t.FieldName "p" $i "dev"}}"}' hx-target="#docker-edit" hx-select="#docker-edit" hx-swap="outerHTML" title="Pick a random port that is free on the dev node">Random</button></div>{{template "field-error" index $f.Errors ($t.FieldName "p" $i "dev")}}</td>
+        <td><input type="radio" name="primary" value="{{$i}}" {{if eq ($f.Get "primary") (printf "%d" $i)}}checked{{end}} aria-label="Primary"></td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    <h3>Mounts</h3>
+    <p class="small muted">Volume: kept across deployments; tmpfs: in memory; repo path (<code>.</code> = app directory): read-only.</p>
+    <div class="table-wrap"><table class="compact">
+      <thead><tr><th>Kind</th><th>Volume or repository path</th><th>Path in the container</th><th>Read-only</th></tr></thead>
+      <tbody>
+      {{range $i := $sf.Mounts}}
+      <tr>
+        <td><select name="{{$t.FieldName "m" $i "kind"}}" aria-label="Kind">
+          {{range $k := list "volume" "tmpfs" "repo"}}<option value="{{$k}}" {{if eq $k ($t.Field "m" $i "kind")}}selected{{end}}>{{$k}}</option>{{end}}
+        </select></td>
+        <td><input name="{{$t.FieldName "m" $i "source"}}" value="{{$t.Field "m" $i "source"}}" spellcheck="false" class="mono" aria-label="Source"></td>
+        <td><input name="{{$t.FieldName "m" $i "target"}}" value="{{$t.Field "m" $i "target"}}" spellcheck="false" class="mono" aria-label="Target" placeholder="/data"></td>
+        <td><label class="checkbox"><input type="checkbox" name="{{$t.FieldName "m" $i "ro"}}" {{if $t.Field "m" $i "ro"}}checked{{end}}> <span>read-only</span></label></td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    <h3>Environment</h3>
+    <p class="small muted">Committed to the repository: no secrets. Values are literal. Use <em>dev</em> and <em>prod</em> rows for values that differ per environment. Every container also gets <code>COPPERFORGE_ENV</code>, <code>COPPERFORGE_PUBLIC_URL</code> and <code>COPPERFORGE_HOSTNAMES</code> from Copperforge.</p>
+    <div class="table-wrap"><table class="compact">
+      <thead><tr><th>Applies to</th><th>Name</th><th>Value</th></tr></thead>
+      <tbody>
+      {{range $i := $sf.Env}}
+      <tr>
+        <td><select name="{{$t.FieldName "e" $i "scope"}}" aria-label="Applies to">
+          {{range $k := list "all" "dev" "prod"}}<option value="{{$k}}" {{if eq $k ($t.Field "e" $i "scope")}}selected{{end}}>{{$k}}</option>{{end}}
+        </select></td>
+        <td><input name="{{$t.FieldName "e" $i "key"}}" value="{{$t.Field "e" $i "key"}}" spellcheck="false" class="mono" aria-label="Name"></td>
+        <td><input name="{{$t.FieldName "e" $i "value"}}" value="{{$t.Field "e" $i "value"}}" spellcheck="false" class="mono" aria-label="Value"></td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    <label class="checkbox"><input type="checkbox" name="env_file" {{if $f.Get "env_file"}}checked{{end}}> <span>Read the app directory's <code>.env</code> (made by hand on the node)</span></label>
+    {{if $t.Spec.Postgres}}<label class="checkbox"><input type="checkbox" name="database" {{if $f.Get "database"}}checked{{end}}> <span>Uses the managed database (its variables, with the <code>.env</code>)</span></label>{{end}}
+    {{with $t.Spec.Networks}}<fieldset class="stack"><legend>Networks <span class="hint">(none ticked = the project's default network)</span></legend>
+      {{range .}}<label class="checkbox"><input type="checkbox" name="networks" value="{{.Name}}" {{if $t.HasValue "networks" .Name}}checked{{end}}> <span>{{.Name}}{{if .Internal}} (internal){{end}}</span></label>{{end}}
+    </fieldset>{{end}}
+    {{with $t.Others}}<fieldset class="stack"><legend>Starts after</legend>
+      {{range .}}<label class="checkbox"><input type="checkbox" name="depends_on" value="{{.}}" {{if $t.HasValue "depends_on" .}}checked{{end}}> <span>{{.}}</span></label>{{end}}
+    </fieldset>{{end}}
+    <div class="actions"><button type="submit">Save service</button><a class="button secondary" href="/projects/{{$p.ID}}/docker">Cancel</a></div>
+  </form>
+</section>
+{{end}}
+
+<div class="two-col">
+<section class="card stack" id="docker-add">
+  <h2>Add a service</h2>
+  <form method="post" action="/projects/{{$p.ID}}/docker/services" class="stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    {{if eq $t.FormFor "add"}}{{with index $f.Errors "template"}}<div class="alert error small">{{.}}</div>{{end}}{{end}}
+    <div class="form-grid">
+      <div>
+        <label for="da-preset">Preset</label>
+        <select id="da-preset" name="preset">
+          {{range $t.Presets}}{{if or $t.Has (ne .Key "postgres")}}<option value="{{.Key}}" {{if and (eq $t.FormFor "add") (eq .Key ($f.Get "preset"))}}selected{{end}}>{{.Name}}</option>{{end}}{{end}}
+          {{if $t.Has}}<option value="custom" {{if and (eq $t.FormFor "add") (eq "custom" ($f.Get "preset"))}}selected{{end}}>Custom service</option>{{end}}
+        </select>
+        {{if eq $t.FormFor "add"}}{{template "field-error" index $f.Errors "preset"}}{{end}}
+      </div>
+      <div>
+        <label for="da-name">Service name <span class="hint">(optional for presets)</span></label>
+        <input id="da-name" name="name" maxlength="30" spellcheck="false" class="mono" value="{{if eq $t.FormFor "add"}}{{$f.Get "name"}}{{end}}">
+        {{if eq $t.FormFor "add"}}{{template "field-error" index $f.Errors "name"}}{{end}}
+      </div>
+      <div>
+        <label for="da-postgres">PostgreSQL version <span class="hint">(PostgreSQL preset)</span></label>
+        <select id="da-postgres" name="postgres">
+          {{range $t.PostgresVersions}}<option value="{{.}}" {{if eq . $t.DefaultPostgres}}selected{{end}}>PostgreSQL {{.}}{{if eq . $t.DefaultPostgres}} (default){{end}}</option>{{end}}
+        </select>
+      </div>
+    </div>
+    <details class="small"><summary>About the presets</summary>
+      <ul class="muted">{{range $t.Presets}}<li><strong>{{.Name}}</strong>: {{.About}}</li>{{end}}</ul></details>
+    <div class="actions"><button type="submit" {{if $t.Edit}}class="secondary"{{end}}>Add</button></div>
+  </form>
+</section>
+
+{{if $t.Has}}
+<section class="card stack" id="docker-ports">
+  <div class="card-head"><h2>Exposed ports</h2><span class="hint">tunnels use the primary port</span></div>
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Service</th><th>Prod</th><th>Dev</th></tr></thead>
+    <tbody>
+    {{range $i, $pp := $t.Published "prod"}}{{$dev := index ($t.Published "dev") $i}}
+    <tr><td>{{$pp.Service}}{{if $pp.Primary}} <span class="muted small">primary</span>{{end}}</td><td><code>{{$pp.Port}}/{{$pp.Proto}}</code></td><td><code>{{$dev.Port}}/{{$dev.Proto}}</code></td></tr>
+    {{else}}<tr><td colspan="3" class="muted">No public port.</td></tr>
+    {{end}}
+    </tbody>
+  </table></div>
+</section>
+{{end}}
+</div>
+
+{{if $t.Has}}
+{{$sf := $t.StorageForm}}
+<details class="card fold" id="docker-storage" {{if eq $t.FormFor "storage"}}{{if $f.Errors}}open{{end}}{{end}}>
+  <summary><span class="fold-title">Storage, networks and database</span>
+    <span class="hint">{{len $t.Spec.Volumes}} volume(s) · {{len $t.Spec.Networks}} network(s) · {{if $t.Spec.Postgres}}PostgreSQL {{$t.Spec.Postgres}}{{else}}no database{{end}}</span></summary>
+  <form method="post" action="/projects/{{$p.ID}}/docker/storage" class="fold-body stack">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="rows_v" value="{{$f.Get "rows_v"}}">
+    <input type="hidden" name="rows_n" value="{{$f.Get "rows_n"}}">
+    {{if eq $t.FormFor "storage"}}{{with index $f.Errors "template"}}<div class="alert error small">{{.}}</div>{{end}}{{end}}
+    <h3>Volumes</h3>
+    <p class="small muted">Kept across deployments; Copperforge never deletes one on a node.</p>
+    <div class="table-wrap"><table class="compact">
+      <thead><tr><th>Name</th><th>On the nodes</th></tr></thead>
+      <tbody>
+      {{range $i := $sf.Volumes}}
+      <tr>
+        <td><input name="{{$t.FieldName "v" $i "name"}}" value="{{$t.Field "v" $i "name"}}" maxlength="30" spellcheck="false" class="mono" aria-label="Volume name">
+          {{if $t.Field "v" $i "legacy"}}<input type="hidden" name="{{$t.FieldName "v" $i "legacy"}}" value="on">{{end}}</td>
+        <td>{{if $t.Field "v" $i "name"}}<code>{{$t.VolumeName (index $t.Spec.Volumes $i)}}</code>{{end}}</td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    <h3>Networks</h3>
+    <p class="small muted">Private to this project; an internal one has no outside traffic.</p>
+    <div class="table-wrap"><table class="compact">
+      <thead><tr><th>Name</th><th>Internal</th></tr></thead>
+      <tbody>
+      {{range $i := $sf.Networks}}
+      <tr>
+        <td><input name="{{$t.FieldName "n" $i "name"}}" value="{{$t.Field "n" $i "name"}}" maxlength="30" spellcheck="false" class="mono" aria-label="Network name"></td>
+        <td><label class="checkbox"><input type="checkbox" name="{{$t.FieldName "n" $i "internal"}}" {{if $t.Field "n" $i "internal"}}checked{{end}}> <span>internal</span></label></td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table></div>
+    <div>
+      <label for="dst-postgres">Managed PostgreSQL <span class="hint">(fixed once the database holds data; off keeps its data on the nodes)</span></label>
+      <select id="dst-postgres" name="postgres">
+        <option value="0">Off</option>
+        {{range $t.PostgresVersions}}<option value="{{.}}" {{if eq (printf "%d" .) ($f.Get "postgres")}}selected{{end}}>PostgreSQL {{.}}</option>{{end}}
+      </select>
+      {{template "field-error" index $f.Errors "postgres"}}
+    </div>
+    <div class="actions"><button type="submit">Save storage and networks</button></div>
+  </form>
+</details>
+{{end}}
+
+{{if $t.Proposals}}
+<section class="card stack" id="docker-proposals">
+  <div class="card-head"><h2>Proposals</h2><span class="hint">from runs and the autofill; nothing changes until you accept</span></div>
+  {{range $t.Proposals}}
+  <div class="stack" id="docker-proposal-{{.ID}}">
+    <div class="card-head">
+      <h3>#{{.ID}}</h3> <span class="badge {{if eq .Status "pending"}}s-awaiting_approval{{else if eq .Status "accepted"}}s-succeeded{{else}}s-canceled{{end}}">{{.Status}}</span>
+      <span class="muted small">{{if eq .Source "run"}}{{with .RunID}}from <a href="/runs/{{.}}">run #{{.}}</a>{{else}}from a run{{end}}{{else if eq .Source "reconcile"}}from the <a href="/projects/{{$p.ID}}/reconcile">reconcile</a>{{else}}from the deployment autofill{{end}} · {{template "time" .CreatedAt}}{{with .DecidedBy}} · decided by {{.}}{{end}}</span>
+      {{if eq .Status "pending"}}<div class="actions">
+        <form method="post" action="/projects/{{$p.ID}}/docker/proposals/{{.ID}}/accept" hx-confirm="Accept proposal #{{.ID}}? It replaces the container template and commits the compose files to {{$p.DefaultBranch}}, which starts the dev deployment when there is one.">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <input type="hidden" name="confirm" value="yes">
+          <button type="submit" class="small" {{if .Problems}}disabled{{end}}>Accept</button>
+        </form>
+        <form method="post" action="/projects/{{$p.ID}}/docker/proposals/{{.ID}}/reject">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <button type="submit" class="secondary small">Reject</button>
+        </form>
+      </div>{{end}}
+    </div>
+    {{with .Summary}}<p class="small">{{.}}</p>{{end}}
+    {{with .Problems}}<div class="alert error small">{{.}}</div>{{end}}
+    {{if eq .Status "pending"}}{{template "diff-body" .Diff}}{{end}}
+  </div>
+  {{end}}
+</section>
+{{end}}
+
+{{if $t.Has}}
+<details class="card fold" id="docker-files">
+  <summary><span class="fold-title">Compiled compose files</span>
+    <span class="hint">{{with $t.Compiled}}committed in <code>{{slice . 0 10}}</code>{{else}}not committed yet{{end}}{{if $t.Drift}} · differ on {{$p.DefaultBranch}}{{end}}</span>
+    <form method="post" action="/projects/{{$p.ID}}/docker/compile" class="push" hx-confirm="Compile the template and commit the compose files to {{$p.DefaultBranch}}? Files edited by hand are overwritten.">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <input type="hidden" name="confirm" value="yes">
+      <button type="submit" class="secondary small">Recompile</button>
+    </form></summary>
+  <div class="fold-body stack">
+    {{range $path := $t.FilePaths}}
+    <h3><code>{{$path}}</code></h3>
+    <pre class="mono">{{index $t.Files.Map $path}}</pre>
+    {{end}}
+  </div>
+</details>
+{{end}}
+{{end}}

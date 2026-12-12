@@ -1,0 +1,103 @@
+{{/* Branches tab (issues #35, #100, #102, #107, #139): dev and prod with
+     Promote, unmerged branches, recent commits with revert, the commit popup
+     and pushing the default branch. */}}
+{{define "project-tab-branches"}}{{$p := .Data.Project}}{{$b := .Data.Branches}}{{$l := $b.List}}
+{{template "branches-devprod" (dict "P" $p "T" .Data.Deploy)}}
+<section class="card stack" id="branches">
+  <div class="card-head">
+    <h2>Unmerged branches</h2>
+    {{if $l.Exists}}<span class="small push">merging into <code>{{$l.Target}}</code>{{with $l.Commit}} at {{template "commit-link" (dict "P" $p.ID "H" .)}}{{end}}</span>{{end}}
+  </div>
+  {{with $b.Error}}<div class="alert error small">{{.}}</div>{{end}}
+  {{if $l.Busy}}<p class="muted">The repository is busy with another operation. Reload in a moment.</p>
+  {{else if not $l.Exists}}<p class="muted">No local copy of the repository yet (created by the first run or on the <a href="/projects/{{$p.ID}}/git">Git configuration</a> tab).</p>
+  {{else}}
+  {{if and $l.Remote (not $p.AutoSync)}}<p class="small muted">New runs start from the remote's <code>{{$l.Target}}</code>: merges reach them after you push.</p>{{end}}
+  {{if $b.Rows}}
+  <div class="table-wrap">
+  <table class="compact">
+    <thead><tr><th>Branch</th><th>Run</th><th>Last commit</th><th class="num">Commits</th><th class="num">Files</th><th></th></tr></thead>
+    <tbody>
+    {{range $b.Rows}}
+    <tr>
+      <td><code>{{.Name}}</code></td>
+      <td>{{with .Run}}<a href="/runs/{{.ID}}">#{{.ID}}</a> {{.WorkflowName}} {{template "status" .Status}}{{else}}<span class="muted">—</span>{{end}}</td>
+      <td>{{template "commit-link" (dict "P" $p.ID "H" .Commit)}} <span title="{{.Commit}}">{{truncate 80 .Subject}}</span> <span class="muted small">{{template "time" .When}}</span></td>
+      <td class="num">{{.Ahead}}</td>
+      <td class="num" title="Changed files outside .agentflow/">{{if .RecordsOnly}}<span class="muted" title="Only Copperforge run records">records only</span>{{else}}{{.Files}}{{end}}</td>
+      <td class="num">
+        {{if .RunActive}}<span class="muted small">run still active</span>
+        {{else}}<div class="actions">
+        <form method="post" action="/projects/{{$p.ID}}/branches/merge"
+          hx-confirm="Merge {{.Name}} ({{.Ahead}} commit(s)) into {{$l.Target}}?{{if and $l.Remote (not $p.AutoSync)}} Nothing is pushed.{{else if $l.Remote}} Automatic sync then pushes it.{{end}}">
+          <input type="hidden" name="branch" value="{{.Name}}">
+          <input type="hidden" name="confirm" value="yes">
+          <button type="submit" class="small secondary">Merge</button>
+        </form>
+        <form method="post" action="/projects/{{$p.ID}}/branches/resolve"
+          hx-confirm="Start a run in which Copperforge's built-in merge resolver resolves the conflicts between {{.Name}} and {{$l.Target}}? You approve its diff before it is merged; nothing is pushed.">
+          <input type="hidden" name="branch" value="{{.Name}}">
+          <input type="hidden" name="confirm" value="yes">
+          <button type="submit" class="small secondary" title="When Merge reports a conflict">Resolve…</button>
+        </form>
+        </div>{{end}}
+      </td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+  {{else}}<p class="muted">{{if $b.Hidden}}No unmerged branch changes files outside the run records.{{else}}Every Copperforge branch is merged into <code>{{$l.Target}}</code>.{{end}}</p>{{end}}
+  {{if $b.Hidden}}<p class="small"><a href="/projects/{{$p.ID}}/branches?all=1">Show {{$b.Hidden}} branch(es) that only hold run records</a></p>
+  {{else if $b.ShowAll}}<p class="small"><a href="/projects/{{$p.ID}}/branches">Hide branches that only hold run records</a></p>{{end}}
+  {{end}}
+</section>
+{{if and $l.Exists (not $l.Busy) $l.Recent}}
+<section class="card stack" id="branch-recent">
+  <div class="card-head"><h2>Recent commits on {{$l.Target}}</h2><span class="hint">Revert adds an undo commit; history is never rewritten</span></div>
+  <div class="table-wrap">
+  <table class="compact">
+    <thead><tr><th>Commit</th><th>Subject</th><th>Author</th><th>When</th><th></th></tr></thead>
+    <tbody>
+    {{range $l.Recent}}
+    <tr>
+      <td>{{template "commit-link" (dict "P" $p.ID "H" .Hash)}}</td>
+      <td>{{truncate 100 .Subject}}{{if .Merge}} <span class="badge">merge</span>{{end}}</td>
+      <td class="small">{{.Author}}</td>
+      <td class="small">{{template "time" .When}}</td>
+      <td class="num">{{if .Root}}<span class="muted small">first commit</span>{{else}}
+        <form method="post" action="/projects/{{$p.ID}}/branches/revert"
+          hx-confirm="Revert {{short .Hash}} ({{truncate 60 .Subject}}) on {{$l.Target}}? A new commit undoes its changes.{{if and $l.Remote (not $p.AutoSync)}} Nothing is pushed.{{else if $l.Remote}} Automatic sync then pushes it.{{end}}">
+          <input type="hidden" name="commit" value="{{.Hash}}">
+          <input type="hidden" name="confirm" value="yes">
+          <button type="submit" class="small secondary">Revert</button>
+        </form>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  </div>
+</section>
+{{end}}
+{{/* Commit popup (issue #107): commit IDs above load the commit's diff
+     here; without JavaScript they open it as a page. */}}
+<dialog id="commit-diff" class="modal" aria-labelledby="commit-diff-title">
+  <div id="commit-diff-body"><p class="muted small">Loading the commit…</p></div>
+  <div class="actions"><button type="button" class="secondary small" _="on click call #commit-diff.close()">Close</button></div>
+</dialog>
+{{if and $l.Exists $l.Remote (not $l.Busy)}}
+<section class="card stack" id="branch-push">
+  <h2>Push {{$l.Target}}</h2>
+  {{if $l.Unpushed}}
+  <p class="small">Copperforge's <code>{{$l.Target}}</code> has {{$l.Unpushed}} commit(s) the remote lacks (as of the last fetch){{if $l.Diverged}}, and the remote has {{$l.Behind}} new commit(s); pushing merges those in first{{end}}.</p>
+  {{if $b.CanPush}}
+  <form method="post" action="/projects/{{$p.ID}}/branches/push"
+    hx-confirm="Push {{$l.Target}} to {{$p.RepoURL}}? This updates the remote's {{$l.Target}} branch (never forced). Review the merged branches first: a push cannot be taken back from Copperforge.">
+    <input type="hidden" name="confirm" value="yes">
+    <button type="submit" class="small">Push {{$l.Target}} to remote…</button>
+  </form>
+  {{else}}<p class="small muted">Pushing is off (<a href="/projects/{{$p.ID}}/git">Git configuration</a>).</p>{{end}}
+  {{else}}<p class="small muted">The remote's <code>{{$l.Target}}</code> has every merged commit{{if $l.Behind}}; it is {{$l.Behind}} commit(s) ahead, and the next merge starts from it{{end}}.</p>{{end}}
+</section>
+{{end}}
+{{end}}

@@ -1,0 +1,265 @@
+{{define "title"}}Run #{{.Data.Run.ID}}{{end}}
+{{define "content"}}
+{{$run := .Data.Run}}
+<div class="page-head">
+  <div>
+    <h1>Run #{{$run.ID}}</h1>
+    <div class="muted small"><a href="/workflows/{{$run.WorkflowID}}">{{$run.WorkflowName}}</a> · <a href="/projects/{{$run.ProjectID}}">{{$run.ProjectName}}</a></div>
+  </div>
+</div>
+{{/* The refresh trigger lives here, not on #run-panel (issue #112): the panel is
+     replaced by every swap (its own refresh, Approve, Cancel...), and a listener on
+     a replaced panel is only re-bound after the swap settles, so status events
+     arriving in that gap were lost and the page stayed stale. #run-live is never
+     swapped; hx-disinherit keeps links inside it from inheriting the target. */}}
+<div id="run-live" {{if $run.Active}}hx-ext="sse" sse-connect="/runs/{{$run.ID}}/events" sse-close="done"
+  hx-get="/runs/{{$run.ID}}/panel" hx-trigger="sse:status" hx-target="#run-panel" hx-swap="outerHTML" hx-disinherit="hx-target hx-swap"{{end}}>
+{{template "run-panel" .}}
+</div>
+{{/* Merge conflict popup (issue #102): opens by itself when the page loads
+     for a run whose merge step hit a conflict, and from the step's button. */}}
+<dialog id="merge-conflict" class="modal" aria-labelledby="merge-conflict-title" {{if .Data.MergeConflict}}_="init call me.showModal()"{{end}}>
+  <div id="merge-conflict-body" {{if .Data.MergeConflict}}hx-get="/runs/{{$run.ID}}/conflict" hx-trigger="load" hx-swap="innerHTML"{{end}}><p class="muted small">Loading the conflict…</p></div>
+  <div class="actions"><button type="button" class="secondary small" _="on click call #merge-conflict.close()">Close</button></div>
+</dialog>
+{{end}}
+
+{{/* The merge conflict popup's content (issue #102). */}}
+{{define "merge-conflict"}}{{$v := .Data}}{{$rep := $v.Report}}
+<h2 id="merge-conflict-title">Merge conflict: <code>{{$v.Branch}}</code></h2>
+{{with $v.Reason}}<div class="alert error small">{{.}}</div>{{end}}
+{{if eq $v.State "conflict"}}
+<p class="small"><code>{{$rep.Target}}</code> and <code>{{$v.Branch}}</code> both changed {{len $rep.Files}} file(s) since <code>{{short $rep.Base}}</code>; nothing was merged.
+  {{if $v.Remote}}Pushing <code>{{$rep.Target}}</code> after each merge avoids repeats.{{end}}</p>
+{{with $rep.TargetLog}}<p class="small"><strong>{{$rep.Target}} since the split:</strong></p>
+<ul class="small">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{range $rep.Files}}
+<details class="diff-file" open>
+  <summary><code>{{.Path}}</code></summary>
+  <div class="conflict-sides">
+    {{template "conflict-side" (dict "Name" $rep.Target "Side" .Target)}}
+    {{template "conflict-side" (dict "Name" $v.Branch "Side" .Branch)}}
+  </div>
+</details>
+{{end}}
+<form method="post" action="/projects/{{$v.Run.ProjectID}}/branches/resolve" class="row"
+  hx-confirm="Start a run in which Copperforge's built-in merge resolver combines both sides of these files? You approve its diff before it is merged; nothing is pushed.">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="branch" value="{{$v.Branch}}">
+  <input type="hidden" name="confirm" value="yes">
+  <button type="submit" class="small">Resolve…</button>
+  <span class="small muted">or fix it yourself and merge from <a href="/projects/{{$v.Run.ProjectID}}/branches">Branches</a>.</span>
+</form>
+{{else if eq $v.State "merged"}}<p class="small">The branch has been merged into the default branch since; nothing is left to resolve.</p>
+{{else if eq $v.State "clean"}}<p class="small">The branch merges without conflicts now. Merge it from the <a href="/projects/{{$v.Run.ProjectID}}/branches">Branches</a> tab.</p>
+{{else if eq $v.State "busy"}}<p class="small muted">The repository is busy with another operation. Close and reopen this in a moment.</p>
+{{else if eq $v.State "missing"}}<p class="small muted">The run's branch no longer exists.</p>
+{{else}}<div class="alert error small">Could not read the conflict: {{$v.Error}}</div>{{end}}
+{{end}}
+
+
+{{define "run-panel"}}
+{{$run := .Data.Run}}
+<div id="run-panel">
+  <div class="card">
+    <div class="row">
+      {{template "status" $run.Status}}
+      <span class="small">{{if $run.RerunOf}}Rerun (trigger {{$run.Trigger}}){{else}}Triggered {{$run.Trigger}}{{end}} {{template "time" $run.CreatedAt}}</span>
+      {{if $run.StartedAt}}<span class="small muted">Duration {{duration $run.StartedAt $run.FinishedAt}}</span>{{end}}
+      <span class="small muted" title="Input not read from or written to the prompt cache, cache reads, cache writes, and output">Tokens {{template "token-usage" $run}}</span>
+      <span class="small muted" title="List-price cost of this run{{if $run.ParentRunID}}'s parent{{end}} and its sub-workflow runs">Cost {{money .Data.Cost}}{{if .Data.CostCap}} of {{money .Data.CostCap}} cap{{end}}{{if .Data.Unpriced}} (+{{num .Data.Unpriced}} tokens without a known price){{end}}</span>
+      {{if .Data.ProjectCap}}<span class="small muted" title="What the project's runs have cost this {{if eq .Data.ProjectPeriod "day"}}UTC day{{else}}month{{end}}">Project {{money .Data.ProjectSpent}} of {{money .Data.ProjectCap}} {{if eq .Data.ProjectPeriod "day"}}today{{else}}this month{{end}}</span>{{end}}
+      <div class="actions push">
+        {{if $run.Active}}
+        <button class="danger small" type="button" hx-post="/runs/{{$run.ID}}/cancel" hx-target="#run-panel" hx-swap="outerHTML"
+          hx-confirm="Cancel run #{{$run.ID}}? A step in progress is aborted.">Cancel run</button>
+        {{else if and (or (eq $run.Status "failed") (eq $run.Status "canceled")) (not $run.ParentRunID)}}
+        <button class="small" type="button" hx-post="/runs/{{$run.ID}}/retry"
+          title="Re-run from the first step that did not succeed">Retry</button>
+        {{end}}
+      </div>
+    </div>
+    {{with $run.Error}}<div class="alert error small">{{.}}</div>{{end}}
+    {{with $run.RerunOf}}<p class="small muted">Rerun of <a href="/runs/{{.}}">run #{{.}}</a> from step {{$run.RerunFrom}}: earlier steps were copied from it.</p>{{end}}
+    {{with $run.ParentRunID}}<p class="small muted">Sub-workflow of <a href="/runs/{{.}}">run #{{.}}</a>.</p>{{end}}
+    {{with .Data.BlockedBy}}<p class="small muted">Waiting for <a href="/runs/{{.}}">run #{{.}}</a> (one run per project at a time).</p>{{end}}
+    {{if .Data.AwaitingContext}}<p class="small muted">Waiting for the project context to be recalculated.</p>{{end}}
+    {{if .Data.AwaitingImport}}<p class="small muted">Waiting for the project's <a href="/projects/{{.Data.Run.ProjectID}}/{{.Data.AwaitingImport}}">{{.Data.AwaitingImport}}</a> to be {{if eq .Data.AwaitingImport "import"}}confirmed{{else}}finished{{end}}.</p>{{end}}
+    {{if not $run.Active}}{{template "run-git" $run}}{{template "run-push" .Data}}{{end}}
+    {{if $run.Input}}<details><summary>Input</summary><pre>{{$run.Input}}</pre></details>{{end}}
+    {{if $run.Variables}}<div class="row small"><span class="muted">Variables</span>
+      {{range $k, $v := $run.Variables}}<span><code>{{$k}}</code> = <code>{{truncate 80 $v}}</code></span>{{end}}</div>{{end}}
+  </div>
+
+  {{template "run-changes" .Data}}
+
+  <ol class="steps">
+  {{range .Data.Steps}}
+    <li class="step card s-{{.Status}}">
+      <div class="row">
+        <strong>{{.Position}}. {{.Name}}</strong>
+        {{template "status" .Status}}
+        {{if .IsCommit}}<span class="badge" title="Commits the run's pending repository changes to agentflow/run-{{.RunID}}">commit</span>
+        {{else if .IsMerge}}<span class="badge" title="Merges agentflow/run-{{.RunID}} into the project's default branch inside Copperforge (never pushes)">merge</span>
+        {{else if .IsCloseTicket}}<span class="badge" title="Resolves the run's ticket with a note; the submitter confirms the fix (closed after 7 days without an answer)">close ticket</span>
+        {{else if .IsWorkflows}}<span class="badge" title="Runs other workflows of the project in parallel">workflows</span>
+        {{else}}<span class="small">{{.AgentName}} · <code>{{.Model}}</code> · effort {{.Effort}}</span>{{end}}
+        {{if and .ServedModel (ne .ServedModel .Model)}}<span class="small badge s-awaiting_approval" title="Served by a fallback model">served by {{.ServedModel}}</span>{{end}}
+        {{if .Copied}}<span class="small badge" title="Result copied from run #{{$.Data.Run.RerunOf}}; not executed again in this run">copied</span>{{end}}
+        {{if .PromptOverride}}<span class="small badge" title="This step uses a prompt edited for the rerun instead of its template">edited prompt</span>{{end}}
+        <span class="actions push">
+          {{if .CanRerun}}<a class="button secondary small" href="/runs/{{.RunID}}/steps/{{.ID}}/rerun" title="Start a new run from this step, copying the earlier steps' results; edit the prompt or variables first">Rerun from here</a>{{end}}
+          {{if .StartedAt}}<span class="small muted">{{duration .StartedAt .FinishedAt}}</span>{{end}}
+          {{if .OutputTokens}}<span class="small muted">{{template "token-usage" .}}</span>{{end}}
+        </span>
+      </div>
+      {{with .Error}}<div class="alert error small">{{.}}</div>{{end}}
+      {{if and .IsMerge (eq .Status "failed") (contains .Error "merge conflict")}}<button type="button" class="small secondary" hx-get="/runs/{{.RunID}}/conflict" hx-target="#merge-conflict-body" hx-swap="innerHTML"
+        _="on click call #merge-conflict.showModal()">Show the conflict and resolve…</button>{{end}}
+      {{with .Runs}}<div class="row small"><span class="muted">Sub-workflow runs</span>
+        {{range .}}<a href="/runs/{{.ID}}">#{{.ID}} {{.WorkflowName}}</a> {{template "status" .Status}}{{end}}</div>{{end}}
+      {{if and (eq .Status "skipped") .SkipReason}}<p class="small muted">Skipped: {{.SkipReason}}</p>
+      {{else if .Condition}}<p class="small muted">Runs only if <code>{{.Condition}}</code></p>{{end}}
+      {{if eq .Status "awaiting_approval"}}
+      <div class="alert warn">
+        {{if .IsCommit}}<p><strong>Approval required to commit.</strong> Approve commits the changes above to <code>agentflow/run-{{.RunID}}</code>; reject stops the run.</p>
+        {{else if .IsCloseTicket}}<p><strong>Approval required to close the ticket.</strong> Approve resolves the ticket with the step's note (the submitter sees it); reject stops the run.</p>
+        {{else if .IsMerge}}<p><strong>Approval required to merge.</strong> Approve merges <code>agentflow/run-{{.RunID}}</code> into the default branch (nothing is pushed); reject stops the run.</p>
+        {{else}}<p><strong>Approval required.</strong> Review the previous output{{if $.Data.HasPreview}} (and any design preview){{end}}; approve runs this step, reject stops the run.</p>{{end}}
+        <div class="actions">
+          <button type="button" class="small" hx-post="/runs/{{.RunID}}/approve" hx-target="#run-panel" hx-swap="outerHTML">Approve &amp; continue</button>
+          <button type="button" class="danger small" hx-post="/runs/{{.RunID}}/reject" hx-target="#run-panel" hx-swap="outerHTML"
+            data-prompt="reason" data-prompt-label="Reason for rejecting (optional)">Reject</button>
+        </div>
+      </div>
+      {{else if .ApprovedAt}}<p class="small muted">Approved {{template "time" .ApprovedAt}}</p>{{end}}
+      {{if .Prompt}}<details><summary>{{if .IsCommit}}Commit message{{else if .IsCloseTicket}}Closing note{{else if .IsMerge}}Merge message{{else}}Prompt{{end}}</summary><pre>{{.Prompt}}</pre></details>{{end}}
+      {{if eq .Status "running"}}
+        {{/* Issue #158: the step's latest activity, live over SSE (act-<id>); the
+             full stream sits behind an expander that keeps receiving output while
+             closed, and hx-preserve keeps it (open or not) across panel refreshes. */}}
+        <p class="step-activity small" id="act-{{.ID}}" sse-swap="act-{{.ID}}" hx-swap="innerHTML">{{or .LatestAction "Getting started…"}}</p>
+        <details class="step-stream" id="stream-{{.ID}}" hx-preserve="true">
+          <summary class="small">Live output</summary>
+          <div sse-swap="snap-{{.ID}}" hx-target="#out-{{.ID}}" hx-swap="innerHTML" hidden></div>
+          <pre id="out-{{.ID}}" sse-swap="delta-{{.ID}}" hx-swap="beforeend" aria-live="off">{{.Output}}</pre>
+        </details>
+      {{else}}
+      {{with .LatestAction}}<p class="step-activity small muted">Last activity: {{.}}</p>{{end}}
+      {{if .Output}}
+        <div class="row small">
+          <span class="muted">Output{{with .StopReason}} (stop: {{.}}){{end}}</span>
+          <span class="push">{{template "copy-button" (printf "#out-%d" .ID)}}</span>
+        </div>
+        {{if .Preview}}
+        {{/* Web page prototype in the output (issue #46): served by its own
+             sandboxed endpoint, never inlined into this page. */}}
+        {{/* Several files (issue #68): the frame shows the design site, whose
+             pages load each other's assets from its own sandboxed address. */}}
+        {{$multi := gt (len .SiteFiles) 1}}
+        {{$src := printf "/runs/%d/steps/%d/preview" .RunID .ID}}{{if $multi}}{{$src = .SiteURL}}{{end}}
+        <div class="preview">
+          <div class="row small">
+            <strong>Design preview</strong>
+            <span class="muted">non-functional prototype, sandboxed with no network access{{if $multi}} · {{len .SiteFiles}} files{{end}}</span>
+            <a class="button secondary small push" href="{{$src}}" target="_blank" rel="noopener noreferrer" hx-boost="false">Open in new tab</a>
+          </div>
+          <iframe class="preview-frame" src="{{$src}}" sandbox="allow-scripts" referrerpolicy="no-referrer"
+            loading="lazy" title="Design preview from step {{.Name}}"></iframe>
+          <details class="small">
+            <summary>Design server link{{if $multi}} and files{{end}}</summary>
+            <p class="muted">Copperforge serves this design as a small website. Anyone with this link can open the design (only this design, read-only, sandboxed), so share it with care.</p>
+            <p><a href="{{.SiteURL}}" target="_blank" rel="noopener noreferrer" hx-boost="false"><code>{{.SiteURL}}</code></a></p>
+            {{if $multi}}{{$site := .SiteURL}}<ul class="plain">{{range .SiteFiles}}<li><a href="{{$site}}{{.}}" target="_blank" rel="noopener noreferrer" hx-boost="false"><code>{{.}}</code></a></li>{{end}}</ul>{{end}}
+          </details>
+        </div>
+        <details><summary>Output</summary><pre id="out-{{.ID}}">{{.Output}}</pre></details>
+        {{else}}
+        <pre id="out-{{.ID}}">{{.Output}}</pre>
+        {{end}}
+      {{end}}
+      {{end}}
+    </li>
+  {{end}}
+  </ol>
+</div>
+{{end}}
+
+{{define "run-git"}}
+<div class="row small">
+  {{if .GitCommit}}
+  <span>Saved to <code>{{.GitBranch}}</code> at <code title="{{.GitCommit}}">{{short .GitCommit}}</code></span>
+  {{if .GitPushed}}<span class="badge s-succeeded">pushed</span>{{end}}
+  {{else if .GitSavedAt}}<span class="muted">Not saved to the repository.</span>
+  {{end}}
+  {{if or (not .GitCommit) .GitError}}
+  <button type="button" class="secondary small push" hx-post="/runs/{{.ID}}/save" hx-target="#run-panel" hx-swap="outerHTML" hx-disabled-elt="this"
+    title="Commit this run's output to the project's git repository{{if .GitCommit}} and push it again{{end}}">{{if .GitCommit}}Save again{{else}}Save to repository{{end}}</button>
+  {{end}}
+</div>
+{{with .GitError}}<div class="alert warn small">Repository: {{.}}</div>{{end}}
+{{end}}
+
+{{define "run-changes"}}
+{{if .Pending}}
+<div class="card">
+  <div class="card-head"><strong>Uncommitted repository changes</strong>
+    <span class="small muted">{{len .Pending}} file{{if ne (len .Pending) 1}}s{{end}} written by this run's steps; a commit step commits them to <code>agentflow/run-{{.Run.ID}}</code></span></div>
+  {{if .CanDrop}}
+  <p class="small muted"><strong>Drop this change</strong> leaves a file out of the commit and later steps.</p>
+  {{with .DiffErr}}<div class="alert warn small">Diffs unavailable: {{.}}</div>{{end}}
+  {{if .Diffs}}{{$run := .Run}}{{range .Diffs}}{{template "run-diff" (dict "D" . "Run" $run)}}{{end}}
+  {{else}}{{$run := .Run}}{{range .Pending}}{{template "run-change" .}}{{template "drop-change" (dict "Path" .Path "Run" $run)}}{{end}}{{end}}
+  {{else}}
+  {{range .Pending}}{{template "run-change" .}}{{end}}
+  {{end}}
+</div>
+{{end}}
+{{with .Dropped}}<p class="small muted">Dropped by the reviewer: {{range $i, $p := .}}{{if $i}}, {{end}}<code>{{$p}}</code>{{end}}</p>{{end}}
+{{if .Committed}}
+<div class="card">
+  <div class="card-head"><strong>Committed repository changes</strong></div>
+  {{range .Committed}}{{template "run-change" .}}{{end}}
+</div>
+{{end}}
+{{end}}
+
+{{/* A pending change's unified diff at an approval gate (issue #93). */}}
+{{define "run-diff"}}{{$d := .D}}
+<details class="diff-file">
+  <summary><code>{{$d.Path}}</code>
+    {{if $d.Deleted}}<span class="badge s-failed">deleted</span>{{else if $d.New}}<span class="badge s-succeeded">new</span>{{end}}
+    {{if or $d.Adds $d.Dels}}<span class="small">{{template "diff-stat" $d}}</span>{{end}}
+    <span class="small muted">by {{$d.StepName}}</span></summary>
+  {{template "diff-body" $d}}
+  {{template "drop-change" (dict "Path" $d.Path "Run" .Run)}}
+</details>
+{{end}}
+
+{{define "drop-change"}}
+<form class="row" hx-post="/runs/{{.Run.ID}}/changes/drop" hx-target="#run-panel" hx-swap="outerHTML"
+  hx-confirm="Drop the change to {{.Path}}? The commit step will leave this file as it was.">
+  <input type="hidden" name="path" value="{{.Path}}">
+  <button type="submit" class="danger small push">Drop this change</button>
+</form>
+{{end}}
+
+{{define "run-change"}}
+<details>
+  <summary><code>{{.Path}}</code>
+    {{if .Deleted}}<span class="badge s-failed">deleted</span>{{end}}
+    <span class="small muted">by {{.StepName}}{{with .CommitHash}} · commit <code title="{{.}}">{{short .}}</code>{{end}}</span></summary>
+  {{if not .Deleted}}{{if .Binary}}<p class="small muted">Binary file, {{len .Content}} bytes.</p>{{else}}<pre>{{.Content}}</pre>{{end}}{{end}}
+</details>
+{{end}}
+
+{{define "run-push"}}
+{{if and .CanPush .Run.GitCommit (not .Run.GitPushed)}}
+<div class="row small">
+  <span class="muted">Not pushed. Nothing is pushed without your confirmation.</span>
+  <button type="button" class="small push" hx-post="/runs/{{.Run.ID}}/push" hx-vals='{"confirm": "yes"}' hx-target="#run-panel" hx-swap="outerHTML" hx-disabled-elt="this"
+    hx-confirm="Push {{.Run.GitBranch}} at {{short .Run.GitCommit}} to {{.Remote}}? Review the run's output and committed changes first: a pushed branch cannot be taken back from Copperforge."
+    title="Push this run's branch to the remote after reviewing it">Push to remote…</button>
+</div>
+{{end}}
+{{end}}

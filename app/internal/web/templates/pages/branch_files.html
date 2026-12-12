@@ -1,0 +1,74 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{/* Files at the tip of the dev or prod branch, with the upload form
+     (issue #172). Data: branchFilesView. */}}
+{{$v := .Data}}{{$p := $v.Project}}{{$f := $v.Files}}{{$base := printf "/projects/%d/branches/%s" $p.ID $v.Env}}
+<div class="page-head">
+  <div>
+    <h1>{{$v.Env}} files <code>{{$f.Branch}}</code></h1>
+    <div class="muted small"><a href="/projects/{{$p.ID}}/branches">{{$p.Name}} · Branches</a></div>
+  </div>
+  <div class="actions">
+    {{if eq $v.Env "dev"}}<a class="button secondary" href="/projects/{{$p.ID}}/branches/prod/files">Show prod</a>
+    {{else}}<a class="button secondary" href="/projects/{{$p.ID}}/branches/dev/files">Show dev</a>{{end}}
+  </div>
+</div>
+<section class="card stack" id="branch-files">
+  <div class="card-head">
+    <h2><a href="{{$base}}/files">{{$p.Name}}</a>{{range $v.Crumbs}} / <a href="{{$base}}/files?path={{.Path}}">{{.Name}}</a>{{end}}</h2>
+    {{if $f.IsFile}}<div class="actions"><a class="button secondary small" href="{{$base}}/raw?path={{$f.Path}}" hx-boost="false">Download</a></div>{{end}}
+  </div>
+  {{if $v.Busy}}<p class="muted">The repository is busy with another operation. Reload in a moment.</p>
+  {{else if not $f.Commit}}<p class="muted">{{if eq $v.Env "prod"}}<code>{{$f.Branch}}</code> does not exist yet: the first promotion on the <a href="/projects/{{$p.ID}}/branches">Branches tab</a> creates it.{{else}}<code>{{$f.Branch}}</code> has no commits yet.{{end}}</p>
+  {{else}}
+  <p class="small muted">At <a href="/projects/{{$p.ID}}/commits/{{$f.Commit}}"><code>{{short $f.Commit}}</code></a> {{truncate 80 $f.Subject}} {{template "time" $f.When}}, in Copperforge's copy of the repository.</p>
+  {{if $f.IsFile}}
+  {{if $f.Shown}}{{if $f.Text}}<pre>{{"\n"}}{{$f.Text}}</pre>{{else}}<p class="muted">Empty file.</p>{{end}}
+  {{else}}<p class="muted">{{$f.Size}} bytes. Binary and large files are not shown; download the file to open it.</p>{{end}}
+  {{else}}
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Name</th><th class="num">Bytes</th><th></th></tr></thead>
+    <tbody>
+    {{if $f.Path}}<tr><td><a href="{{$base}}/files{{with $v.Parent}}?path={{.}}{{end}}">..</a></td><td></td><td></td></tr>{{end}}
+    {{range $f.Entries}}
+    <tr>
+      <td>{{if .Module}}<code>{{.Name}}</code> <span class="badge">submodule</span>
+        {{- else}}<a href="{{$base}}/files?path={{.Path}}"><code>{{.Name}}{{if .Dir}}/{{end}}</code></a>{{if .Link}} <span class="badge">link</span>{{end}}{{end}}</td>
+      <td class="num">{{if not (or .Dir .Module)}}{{.Size}}{{end}}</td>
+      <td class="num">{{if not (or .Dir .Module)}}<a class="small" href="{{$base}}/raw?path={{.Path}}" hx-boost="false">Download</a>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{with $f.Omitted}}<p class="small muted">{{.}} more entries are not shown.</p>{{end}}
+  {{end}}
+  {{end}}
+</section>
+{{if $v.Locked}}
+<p class="muted">Files can be uploaded once the project's <a href="/projects/{{$p.ID}}/import">import</a> is confirmed.</p>
+{{else if and (not $v.Busy) (or $f.Commit (eq $v.Env "dev"))}}
+<form class="card stack" id="branch-upload" method="post" action="{{$base}}/files" enctype="multipart/form-data"
+  hx-confirm="Upload these files to {{$f.Branch}}? Files with the same name are replaced.{{if $v.Pushes}} {{$f.Branch}} is pushed to the remote.{{end}}{{if $v.Deploys}} The new commit is then {{if eq $v.Env "prod"}}security-reviewed and deployed to production{{else}}deployed to the dev node{{end}}.{{end}}">
+  <h2>Upload to {{$f.Branch}}</h2>
+  <p class="small muted">The files become one commit on <code>{{$f.Branch}}</code>.
+    {{- if $v.Pushes}} It is pushed to the remote.{{else if $p.RepoURL}} It is not pushed to the remote.{{end}}
+    {{- if $v.Deploys}} It is then deployed to {{if eq $v.Env "prod"}}production, after the security review{{else}}the dev node{{end}}.{{end}}
+    {{- if eq $v.Env "prod"}} Files uploaded only to prod are not on <code>{{$p.DefaultBranch}}</code>; upload them there too to keep both the same.{{end}}</p>
+  <input type="hidden" name="confirm" value="yes">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <div>
+    <label for="upload-files">Files <span class="hint">at most {{$v.MaxMB}} MB together; don't upload secrets, they stay in the history</span></label>
+    {{/* The server refuses larger uploads by closing the connection, which a
+         browser reports as nothing at all, so the form says it first. */}}
+    <input id="upload-files" type="file" name="files" multiple required data-max="{{$v.MaxBytes}}" data-message="These files are over {{$v.MaxMB}} MB together."
+      _="on change set total to 0 then repeat for f in my files set total to total + f.size end
+         then if total > (@data-max as Int) call me.setCustomValidity(@data-message) then call me.reportValidity() else call me.setCustomValidity('') end">
+  </div>
+  <div>
+    <label for="upload-dir">Folder <span class="hint">(optional) — empty is the repository root; a new folder is created</span></label>
+    <input id="upload-dir" class="mono" name="dir" value="{{$f.Dir}}">
+  </div>
+  <div class="actions"><button type="submit">Upload to {{$f.Branch}}</button></div>
+</form>
+{{end}}
+{{end}}

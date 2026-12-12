@@ -1,0 +1,45 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{/* The project page (issue #31): one URL per tab. Each tab lives in
+     pages/project/<tab>.html as "project-tab-<key>" and gets the whole page
+     data (it needs $.CSRF). */}}
+{{$d := .Data}}{{$p := $d.Project}}
+<div class="page-head">
+  <div><h1>{{$p.Name}}</h1>
+    {{- with $d.URLs}}
+    {{/* The app's addresses (issue #163): tunnel hostnames and LAN addresses per environment. */}}
+    <div class="project-urls small">
+      {{- range .}}
+      <span><span class="badge {{if eq .Env "prod"}}s-succeeded{{else}}s-queued{{end}}">{{.Env}}</span>
+        {{- range .URLs}} <a href="{{.URL}}" hx-boost="false" target="_blank" rel="noopener noreferrer" title="{{if .Tunnel}}Through the node's Cloudflare tunnel{{else}}On the local network (the node's address and the app's public port){{end}}">{{.Label}}</a>{{end}}
+        {{- if .Stopped}} <span class="muted">(stopped: same commit as prod)</span>{{end}}</span>
+      {{- end}}
+    </div>
+    {{- end}}
+  </div>
+  <div class="actions">
+    <a class="button secondary" href="/projects/{{$p.ID}}/download" hx-boost="false"
+      title="Download the latest successful run's branch as a zip (the default branch if no run has been saved)">Download</a>
+    <a class="button secondary" href="/projects/{{$p.ID}}/edit">Edit</a>
+    <form method="post" action="/projects/{{$p.ID}}/delete"
+      hx-confirm="Delete project &quot;{{$p.Name}}&quot; with all of its workflows, runs and tickets, and its git repository inside Copperforge? The remote repository is not touched.">
+      <button class="danger" type="submit">Delete</button>
+    </form>
+  </div>
+</div>
+{{with $d.Import}}{{if .Reconcile}}<div class="alert warn" id="import-banner">Reconciling: other runs wait, and merging, uploading, container changes, automatic sync and promoting to prod are held until you accept or discard the result. <a href="/projects/{{$p.ID}}/reconcile">Open the reconcile</a></div>{{else}}<div class="alert warn" id="import-banner">Importing: this project is being reworked and tested for Copperforge. Its other runs wait and promoting to prod is off until the import is confirmed. <a href="/projects/{{$p.ID}}/import">Open the import</a></div>{{end}}{{end}}
+<nav class="tabs" aria-label="Project sections">
+  {{range $d.Tabs}}<a href="/projects/{{$p.ID}}{{.Path}}" {{if eq .Key $d.Tab}}aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+</nav>
+{{if eq $d.Tab "info"}}{{template "project-tab-info" .}}
+{{else if eq $d.Tab "tickets"}}{{template "project-tab-tickets" .}}
+{{else if eq $d.Tab "workflows"}}{{template "project-tab-workflows" .}}
+{{else if eq $d.Tab "docs"}}{{template "project-tab-docs" .}}
+{{else if eq $d.Tab "branches"}}{{template "project-tab-branches" .}}
+{{else if eq $d.Tab "docker"}}{{template "project-tab-docker" .}}
+{{else if eq $d.Tab "deploy"}}{{template "project-tab-deploy" .}}
+{{else if eq $d.Tab "cost"}}{{template "project-tab-cost" .}}
+{{else if eq $d.Tab "git"}}<div class="two-col">{{template "repo-panel" (dict "Data" $d.Repo)}}{{template "sync-panel" (dict "Data" $d.Sync)}}</div>
+{{else if eq $d.Tab "logs"}}{{template "project-tab-logs" .}}
+{{end}}
+{{end}}

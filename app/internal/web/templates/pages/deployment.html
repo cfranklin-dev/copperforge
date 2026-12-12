@@ -1,0 +1,123 @@
+{{define "title"}}Deployment #{{.Data.D.ID}}{{end}}
+{{define "content"}}
+{{/* A deployment (issue #111): status and security review in a panel that is
+     re-fetched on each status event, and the log streamed live below it.
+     Like #run-live, #deploy-live is never swapped. */}}
+{{$d := .Data.D}}{{$p := .Data.Project}}
+<div class="page-head">
+  <div>
+    <h1>Deployment #{{$d.ID}}</h1>
+    <div class="muted small"><a href="/projects/{{$p.ID}}/deploy">{{$p.Name}}</a> · <code title="{{$d.Commit}}">{{$d.Short}}</code> on <code>{{$d.Branch}}</code></div>
+  </div>
+</div>
+<div id="deploy-live" class="stack" {{if $d.Active}}hx-ext="sse" sse-connect="/deployments/{{$d.ID}}/events" sse-close="done"
+  hx-get="/deployments/{{$d.ID}}/panel" hx-trigger="sse:status" hx-target="#deployment-panel" hx-swap="outerHTML" hx-disinherit="hx-target hx-swap"{{end}}>
+{{template "deployment-panel" .}}
+<section class="card stack">
+  <h2>Log</h2>
+  <div sse-swap="snap-1" hx-target="#deploy-log" hx-swap="innerHTML" hidden></div>
+  <pre id="deploy-log" sse-swap="delta-1" hx-swap="beforeend" aria-live="off">{{.Data.Live}}</pre>
+</section>
+</div>
+{{template "deploy-troubleshoot" .}}
+{{end}}
+
+{{/* Claude's troubleshooting of the deployment (issue #114): the start
+     button, then the latest session's report and the diagnostics it ran.
+     While a session runs the section polls itself. Outside #deploy-live so
+     the status-event swap never touches it. Data: the page data; .Data is a
+     deploymentView. */}}
+{{define "deploy-troubleshoot"}}{{$v := .Data.Trouble}}{{$d := $v.D}}{{$t := $v.T}}
+<section class="card stack" id="deploy-troubleshoot"
+  {{- if and $t $t.Running}} hx-get="/deployments/{{$d.ID}}/troubleshoot" hx-trigger="every 2s" hx-target="this" hx-select="#deploy-troubleshoot" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap"{{end}}>
+  <div class="card-head">
+    <h2>Troubleshooting</h2>
+    {{with $t}}<span class="badge s-{{.Status}}">{{.Status}}</span>{{end}}
+    {{if not $d.Active}}
+    <form method="post" action="/deployments/{{$d.ID}}/troubleshoot" class="push"
+      hx-confirm="{{$v.Model}} reads this deployment's log and settings and, when the server is reachable, runs read-only diagnostics on the node through its agent, as the coppersmith user (container and service status, logs, ports, disk, local HTTP requests). The log and the diagnostics' output, which can include application logs, are sent to Anthropic. It changes nothing on the node and may use API credits.">
+      <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+      <input type="hidden" name="confirm" value="yes">
+      <button type="submit" class="secondary small" {{if or (not $v.CanRun) (and $t $t.Running)}}disabled{{end}}>{{if $t}}Troubleshoot again{{else}}Troubleshoot with Claude{{end}}</button>
+    </form>
+    {{end}}
+  </div>
+  {{if not $t}}
+  <p class="small muted">{{if $d.Active}}Available once the deployment has ended.{{else if $v.CanRun}}{{$v.Model}} reads the log, runs read-only diagnostics and explains the likely fix.{{else}}Needs an Anthropic API key (see Settings).{{end}}</p>
+  {{else}}
+  {{if $t.Running}}<div class="alert small">{{$v.Model}} is troubleshooting (a few minutes); its diagnostics appear below.</div>{{end}}
+  {{with $t.Error}}<div class="alert error small">Troubleshooting failed: {{.}}</div>{{end}}
+  {{if $t.Report}}<div class="doc-page">{{$v.Report}}</div>{{end}}
+  <div class="row small muted">
+    <span>Started {{template "time" $t.CreatedAt}}{{with $t.Actor}} by {{.}}{{end}}</span>
+    {{if $t.Input}}<span>{{$t.Model}} · {{num $t.Input}} in / {{num $t.Output}} out</span>{{end}}
+  </div>
+  {{if $t.Log}}
+  <details {{if $t.Running}}open{{end}}>
+    <summary>Diagnostics Claude ran</summary>
+    <pre id="deploy-troubleshoot-log" class="small">{{$t.Log}}</pre>
+  </details>
+  {{end}}
+  {{end}}
+</section>
+{{end}}
+
+{{/* Status, actions and the security review of a deployment. Data: the page
+     data; .Data is a deploymentView. */}}
+{{define "deployment-panel"}}{{$v := .Data}}{{$d := $v.D}}
+<div id="deployment-panel" class="stack">
+<section class="card stack">
+  <div class="card-head">
+    <h2>Status</h2> <span class="badge s-{{$d.Badge}}">{{$d.Status}}</span>
+    <div class="actions">
+      {{if $d.Active}}
+      <form method="post" action="/deployments/{{$d.ID}}/cancel" hx-confirm="Cancel this deployment? A command already running on the server may still finish there.">
+        <button type="submit" class="danger small">Cancel</button>
+      </form>
+      {{else if eq $d.Status "blocked"}}
+      <form method="post" action="/deployments/{{$d.ID}}/override"
+        hx-confirm="Deploy {{$d.Short}} to production although the security review blocked it? The findings stay recorded on the new deployment.">
+        <input type="hidden" name="confirm" value="yes">
+        <button type="submit" class="danger small">Deploy anyway</button>
+      </form>
+      {{end}}
+    </div>
+  </div>
+  {{with $d.Error}}<div class="alert {{if eq $d.Status "blocked"}}warn{{else}}error{{end}} small">{{.}}</div>{{end}}
+  {{with $v.URLs}}<div class="{{if eq $d.Status "succeeded"}}alert ok {{end}}small" id="deploy-urls">{{if eq $d.Status "succeeded"}}Deployed to{{else if $d.Active}}Deploying to{{else}}{{$d.Env}} address{{end}}:
+    {{range $i, $u := .}}{{if $i}} · {{end}}<a href="{{$u.URL}}" target="_blank" rel="noopener" hx-boost="false">{{$u.Label}}</a>{{end}}</div>{{end}}
+  <div class="row small">
+    <span>Trigger: {{$d.Trigger}}{{with $d.Actor}} by {{.}}{{end}}</span>
+    <span>Target: {{$d.Target}}{{with $d.Host}} <code>{{.}}</code>{{end}}</span>
+    <span>Queued {{template "time" $d.CreatedAt}}</span>
+    {{with $d.Duration $v.Now}}<span>Took {{.}}</span>{{end}}
+  </div>
+  <div class="stack" id="deploy-review">
+  <div class="card-head">
+    <h3>Security review</h3>
+    {{with $d.ReviewStatus}}<span class="badge {{if eq . "passed"}}s-succeeded{{else if or (eq . "ignored") (eq . "skipped")}}s-canceled{{else}}s-failed{{end}}">{{.}}</span>{{end}}
+    {{with $d.Model}}<span class="hint push">{{.}}{{if $d.Input}} · {{num $d.Input}} in / {{num $d.Output}} out{{end}}</span>{{end}}
+  </div>
+  {{if not $d.ReviewStatus}}<p class="muted">{{if $d.Active}}The review has not finished yet.{{else}}No review was recorded.{{end}}</p>
+  {{else}}
+  {{with $d.ReviewSummary}}<p>{{.}}</p>{{end}}
+  {{with $v.Counts}}<p class="small">{{range $i, $c := .}}{{if $i}}, {{end}}{{$c}}{{end}}</p>{{end}}
+  {{if $d.ReviewFindings}}
+  <div class="table-wrap"><table class="compact">
+    <thead><tr><th>Severity</th><th>Finding</th><th>Location</th></tr></thead>
+    <tbody>
+    {{range $d.ReviewFindings}}
+    <tr>
+      <td><span class="badge {{if or (eq .Severity "critical") (eq .Severity "high")}}s-failed{{else if eq .Severity "medium"}}s-awaiting_approval{{else}}s-canceled{{end}}">{{.Severity}}</span></td>
+      <td><strong>{{.Title}}</strong>{{with .Detail}}<div class="small muted">{{.}}</div>{{end}}</td>
+      <td>{{with .Location}}<code>{{.}}</code>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table></div>
+  {{end}}
+  {{end}}
+  </div>
+</section>
+</div>
+{{end}}

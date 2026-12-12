@@ -1,0 +1,79 @@
+{{/* Workflows tab: the project's workflows, import (issue #95) and run
+     notifications (issue #91). The spend cap is on the Cost tab (issue #135). */}}
+{{define "project-tab-workflows"}}{{$d := .Data}}{{$p := $d.Project}}
+<div class="toolbar">
+  {{if $d.Workflows}}<a class="button secondary small" href="/projects/{{$p.ID}}/workflows/export" hx-boost="false" download
+    title="Download all of this project's workflows and the agents they use as a JSON file">Export all</a>{{end}}
+  <a class="button secondary small" href="/workflows/new?project_id={{$p.ID}}">New workflow</a>
+</div>
+{{if $d.Workflows}}
+<div class="table-wrap">
+<table class="compact">
+  <thead><tr><th>Workflow</th><th class="num">Steps</th><th>Status</th><th>Last run</th><th>Webhook</th></tr></thead>
+  <tbody>
+  {{range $wf := $d.Workflows}}
+  <tr>
+    <td><a href="/workflows/{{$wf.ID}}">{{$wf.Name}}</a>{{if $wf.IsGlobal}} <span class="badge" title="Shared by every project">built-in</span>{{end}}{{if $wf.Disabled}} <span class="badge s-canceled">disabled</span>{{end}}{{with $wf.Description}}<div class="muted small">{{truncate 100 .}}</div>{{end}}</td>
+    <td class="num">{{$wf.StepCount}}</td>
+    <td>
+      {{- /* The active run's status, else the last run's, else idle. */ -}}
+      {{- $active := ""}}{{range $d.Active}}{{if and (eq .WorkflowID $wf.ID) (not $active)}}{{$active = .RunStatus}}{{end}}{{end}}
+      {{- if $active}}{{template "status" $active}}
+      {{- else if $wf.LastRunID}}{{template "status" $wf.LastRunStatus}}
+      {{- else if $wf.StepCount}}<span class="badge s-canceled">idle</span>
+      {{- else}}<span class="badge s-pending">no steps</span>{{end -}}
+    </td>
+    <td>{{if $wf.LastRunID}}<a href="/runs/{{$wf.LastRunID}}">#{{$wf.LastRunID}}</a> <span class="muted small">{{template "time" $wf.LastRunAt}}</span>{{else}}<span class="muted">never</span>{{end}}</td>
+    <td>{{if $wf.WebhookEnabled}}on{{else}}<span class="muted">off</span>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}{{template "empty-card" (dict "Text" "No workflows yet. A workflow chains agents into a pipeline, for example plan, implement, then review."
+  "Href" (printf "/workflows/new?project_id=%d" $p.ID) "Label" "Create a workflow")}}
+{{end}}
+<div class="two-col">
+<form class="card stack" id="workflow-import" method="post" action="/projects/{{$p.ID}}/workflows/import" enctype="multipart/form-data" hx-boost="false">
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <h2>Import workflows</h2>
+  <p class="small muted">From a Copperforge export file. Agents are matched by name (missing ones are created); nothing is imported if any check fails.</p>
+  <div>
+    <label for="import-file">Export file <span class="hint">(.json, 1 MiB max)</span></label>
+    <input id="import-file" name="file" type="file" accept=".json,application/json">
+  </div>
+  <details>
+    <summary class="small">Or paste the file's contents</summary>
+    <textarea name="json" class="mono" aria-label="Export file contents" placeholder='{"format": "copperforge-workflows", ...}'></textarea>
+  </details>
+  <div class="actions"><button type="submit">Import</button></div>
+</form>
+{{template "notify-project" (dict "Data" $d.Notify)}}
+</div>
+{{end}}
+
+{{/* Per-project run notifications (issue #91). */}}
+{{define "notify-project"}}{{$v := .Data}}
+<form class="card stack" id="notify-project" hx-post="/projects/{{$v.ProjectID}}/notifications" hx-target="#notify-project" hx-swap="outerHTML">
+  <h2>Run notifications</h2>
+  {{with $v.Message}}<div class="alert ok small">{{.}}</div>{{end}}
+  {{with $v.Error}}<div class="alert error small" role="alert">{{.}}</div>{{end}}
+  <div>
+    <label for="notify-mode-{{$v.ProjectID}}">For this project's runs</label>
+    <select id="notify-mode-{{$v.ProjectID}}" name="mode">
+      <option value="global" {{if eq $v.Mode "global"}}selected{{end}}>Use the global settings ({{with $v.Global}}{{if .Kind}}{{.Kind}}{{else}}off{{end}}{{end}})</option>
+      <option value="off" {{if eq $v.Mode "off"}}selected{{end}}>Off for this project</option>
+      <option value="custom" {{if eq $v.Mode "custom"}}selected{{end}}>Its own service (below)</option>
+    </select>
+  </div>
+  <details class="stack" {{if eq $v.Mode "custom"}}open{{end}}>
+    <summary>Own service</summary>
+    {{template "notify-fields" $v}}
+  </details>
+  <div class="actions">
+    <button type="submit">Save</button>
+    <button type="button" class="secondary" hx-post="/projects/{{$v.ProjectID}}/notifications/test" hx-target="#notify-project-test" hx-swap="innerHTML">Send a test</button>
+  </div>
+  <div id="notify-project-test" aria-live="polite"></div>
+</form>
+{{end}}

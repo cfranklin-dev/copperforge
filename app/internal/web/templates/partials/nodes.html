@@ -1,0 +1,7 @@
+{{/* A node's state badge. Data: a value with Status and Connected. */}}
+{{define "node-badge"}}
+{{- if eq .Status "invited"}}<span class="badge s-queued">waiting for install</span>
+{{- else if eq .Status "pending"}}<span class="badge s-awaiting_approval">waiting for approval</span>
+{{- else if .Connected}}<span class="badge s-succeeded">connected</span>
+{{- else}}<span class="badge s-canceled">offline</span>{{end}}
+{{- end}}

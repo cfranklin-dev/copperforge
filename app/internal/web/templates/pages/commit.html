@@ -1,0 +1,64 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{/* A commit's diff as a page of its own (issue #107): the fallback for the
+     Branches tab's commit popup without JavaScript. */}}
+{{$v := .Data}}
+<div class="page-head">
+  <div>
+    <h1>Commit <code>{{short $v.Hash}}</code></h1>
+    <div class="muted small"><a href="/projects/{{$v.Project.ID}}/branches">{{$v.Project.Name}} · Branches</a></div>
+  </div>
+</div>
+<div class="card stack">{{template "commit-view" .}}</div>
+{{end}}
+
+{{/* The commit popup's content (issue #107), also used by the page above. */}}
+{{define "commit-view"}}{{$v := .Data}}{{$d := $v.Diff}}
+{{if $v.Found}}
+<h2 id="commit-diff-title">{{truncate 120 $d.Subject}}</h2>
+<p class="small muted"><code title="{{$d.Hash}}">{{short $d.Hash}}</code> by {{$d.Author}} {{template "time" $d.When}}
+  · {{template "diff-stat" $d}} in {{len $d.Files}} file(s){{with $d.Omitted}} and {{.}} more{{end}}
+  {{if $d.Root}}· first commit, compared with an empty tree
+  {{else}}{{$parent := dict "P" $v.Project.ID "H" (index $d.Parents 0) "Inside" true "Title" "Show the parent commit"}}
+  {{- if $d.Merge}}· <span class="badge">merge</span> compared with its first parent {{template "commit-link" $parent}}, so it shows everything the merge brought in
+  {{- else}}· compared with its parent {{template "commit-link" $parent}}{{end}}{{end}}</p>
+{{if ne $d.Message $d.Subject}}<details class="small"><summary>Full commit message</summary><pre>{{$d.Message}}</pre></details>{{end}}
+<div id="commit-summary" class="stack">{{template "commit-summary" .}}</div>
+{{range $d.Files}}
+<details class="diff-file"{{if not .Records}} open{{end}}>
+  <summary><code>{{.Path}}</code>
+    {{if .Deleted}}<span class="badge s-failed">deleted</span>{{else if .New}}<span class="badge s-succeeded">new</span>{{end}}
+    {{if .Records}}<span class="small muted">run record</span>{{end}}
+    {{if or .Adds .Dels}}<span class="small">{{template "diff-stat" .}}</span>{{end}}</summary>
+  {{template "diff-body" .}}
+</details>
+{{else}}<p class="muted small">This commit changes no files.</p>
+{{end}}
+{{with $d.Omitted}}<p class="small muted">{{.}} more changed file(s) are not shown.</p>{{end}}
+{{else}}
+<h2 id="commit-diff-title">Commit <code>{{short $v.Hash}}</code></h2>
+<div class="alert error small">Could not read the commit: {{$v.Error}}</div>
+{{end}}
+{{end}}
+
+{{/* The summary block: the cached summary, or the button that asks for one. */}}
+{{define "commit-summary"}}{{$v := .Data}}
+{{with $v.SummaryError}}<div class="alert error small">No summary: {{.}}</div>{{end}}
+{{if and $v.Summary $v.Summary.Done}}
+<div class="commit-summary">
+  <p class="small muted">Summary by {{$v.Summary.Model}} {{template "time" $v.Summary.UpdatedAt}} (saved; reopening costs nothing)</p>
+  <div class="summary-text">{{$v.Summary.Summary}}</div>
+</div>
+{{else if $v.RecordsOnly}}
+<p class="small muted">Only run records under <code>.agentflow/</code>; nothing to summarise.{{if $v.Diff.Parents}} The code change is usually in the parent commit.{{end}}</p>
+{{else}}
+<form method="post" action="/projects/{{$v.Project.ID}}/commits/{{$v.Hash}}/summary" class="row"
+  hx-post="/projects/{{$v.Project.ID}}/commits/{{$v.Hash}}/summary" hx-target="#commit-summary" hx-swap="innerHTML"
+  hx-disabled-elt="find button" hx-indicator="find .htmx-indicator">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <button type="submit" class="small secondary">Summarize with Claude Haiku</button>
+  <span class="small muted htmx-indicator">Writing the summary…</span>
+  <span class="small muted">Sends the diff (without run records) and the project context to Claude Haiku; the summary is saved.</span>
+</form>
+{{end}}
+{{end}}

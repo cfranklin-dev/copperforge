@@ -1,0 +1,7 @@
+# Allowlist: only the Go application source is sent to the Docker daemon.
+# This keeps secrets (tokens, .env files) out of every build.
+*
+!app/
+app/bin/
+app/**/*.db
+app/**/*.db-*

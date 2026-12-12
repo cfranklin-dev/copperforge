@@ -1,0 +1,57 @@
+{{define "title"}}New ticket{{end}}
+{{define "content"}}
+{{$f := .Data}}{{$x := $f.Extra}}
+<div class="page-head"><h1>New ticket</h1></div>
+{{if $x.Projects}}
+<form class="card stack" method="post" action="/portal/tickets" enctype="multipart/form-data" hx-boost="false">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <div class="form-grid">
+    <div>
+      <label for="project_id">Project</label>
+      <select id="project_id" name="project_id" required>
+        {{range $x.Projects}}<option value="{{.ID}}" {{if eq (printf "%d" .ID) ($f.Get "project_id")}}selected{{end}}>{{.Name}}</option>{{end}}
+      </select>
+      {{template "field-error" index $f.Errors "project_id"}}
+    </div>
+    <div>
+      <label for="type">Type</label>
+      <select id="type" name="type" required><option value="" disabled {{if not ($f.Get "type")}}selected{{end}}>None (choose a type)</option>{{range $x.Types}}<option value="{{.}}" {{if eq . ($f.Get "type")}}selected{{end}}>{{.}}</option>{{end}}</select>
+      {{template "field-error" index $f.Errors "type"}}
+    </div>
+    <div>
+      <label for="priority">Priority</label>
+      <select id="priority" name="priority">{{range $x.Priorities}}<option value="{{.}}" {{if eq . ($f.Get "priority")}}selected{{end}}>{{.}}</option>{{end}}</select>
+      {{template "field-error" index $f.Errors "priority"}}
+    </div>
+  </div>
+  <div>
+    <label for="title">Title</label>
+    <input id="title" name="title" type="text" value="{{$f.Get "title"}}" required maxlength="200" autofocus>
+    {{template "field-error" index $f.Errors "title"}}
+  </div>
+  <div>
+    <label for="body">Description <span class="hint">(what happened, what you expected, steps to reproduce)</span></label>
+    <textarea id="body" name="body" class="tall" maxlength="20000">{{$f.Get "body"}}</textarea>
+    {{/* Issue #159: drafts only on request, from the title, type and notes typed so far; replaces the field. */}}
+    <div class="row small">
+      <button type="button" class="secondary small" hx-post="/portal/tickets/describe" hx-include="#project_id, #type, #title, #body"
+        hx-target="#body" hx-swap="outerHTML" hx-indicator="#describe-hint" hx-disabled-elt="this">Write the description with Claude</button>
+      <span class="hint">Uses the title and anything you wrote above, and replaces the description; check it before you submit.</span>
+      <span id="describe-hint" class="hint htmx-indicator">Writing…</span>
+    </div>
+    {{template "field-error" index $f.Errors "body"}}
+  </div>
+  <div>
+    <label for="images">Images <span class="hint">(optional: up to {{$x.MaxImages}} screenshots, PNG, JPEG, GIF or WebP, {{$x.MaxImageMB}} MB each)</span></label>
+    <input id="images" name="images" type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple>
+    {{template "field-error" index $f.Errors "images"}}
+  </div>
+  <div class="actions">
+    <button type="submit">Submit ticket</button>
+    <a class="button secondary" href="/portal">Cancel</a>
+  </div>
+</form>
+{{else}}
+<div class="alert warn">You do not have access to any project yet. Ask the administrator to add you to one.</div>
+{{end}}
+{{end}}

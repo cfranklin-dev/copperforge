@@ -1,0 +1,98 @@
+{{define "title"}}Chat{{end}}
+{{define "content"}}{{template "chat-page" .Data}}{{end}}
+
+{{/* The whole page body: conversation list and the open conversation.
+     "New chat" re-renders it. */}}
+{{define "chat-page"}}
+<div id="chat-page" class="chat-page">
+  <aside class="chat-side" aria-label="Conversations">
+    <div class="card-head chat-side-head">
+      <h2>Conversations</h2>
+      <button class="small push" type="button" hx-post="/chat/new" hx-include="#chat-model, #chat-project"
+        hx-target="#chat-page" hx-swap="outerHTML" hx-push-url="/chat" title="Start a new conversation">New chat</button>
+    </div>
+    {{template "chat-history" (dict "History" .History "ChatID" .ChatID "OOB" false)}}
+  </aside>
+  {{template "chat" .}}
+</div>
+{{end}}
+
+{{define "chat-fragment"}}{{template "chat-page" .Data}}{{end}}
+
+{{/* Recent conversations. A finished reply re-renders it out of band so a
+     new chat gets its title and moves to the top. */}}
+{{define "chat-history"}}
+<nav id="chat-history" class="chat-history"{{if .OOB}} hx-swap-oob="true"{{end}}>
+  {{range .History}}
+  <a href="/chat/{{.ID}}"{{if eq .ID $.ChatID}} aria-current="page"{{end}}>
+    <span class="chat-history-title">{{if .Title}}{{.Title}}{{else}}New conversation{{end}}</span>
+    <span class="small muted">{{with .ProjectName}}{{.}} · {{end}}{{template "time" .UpdatedAt}}</span>
+  </a>
+  {{else}}<p class="small muted">No conversations yet.</p>{{end}}
+</nav>
+{{end}}
+
+{{define "chat"}}
+{{$c := .}}
+<section id="chat" class="card chat" aria-label="Chat">
+  {{/* Outside the form, so the link does not inherit the form's hx-target. */}}
+  {{if not $c.HasAPIKey}}<p class="small muted">Add an Anthropic API key on the <a href="/settings">Settings</a> page to chat.</p>{{end}}
+  <form class="chat-form" hx-post="/chat" hx-target="#chat-log" hx-swap="beforeend"
+    _="on htmx:afterRequest[detail.successful and detail.elt is me] set #chat-input's value to '' then send estimate to #chat-estimate">
+    <input type="hidden" id="chat-id" name="chat_id" value="{{if $c.ChatID}}{{$c.ChatID}}{{end}}">
+    <div class="row chat-head">
+      <h1>Chat</h1>
+      <label class="small">Model
+        <select name="model" id="chat-model">
+          {{if $c.Agents}}<optgroup label="Models">{{end}}
+          {{range $c.Models}}<option value="{{.ID}}" {{if eq .ID $c.Model}}selected{{end}}>{{.DisplayName}}</option>{{end}}
+          {{if $c.Agents}}</optgroup>
+          <optgroup label="Agents">
+            {{range $c.Agents}}{{$v := printf "agent:%d" .ID}}<option value="{{$v}}" {{if eq $v $c.Model}}selected{{end}} title="{{.Model}}{{with .Role}} · {{.}}{{end}}">{{.Name}}</option>{{end}}
+          </optgroup>{{end}}
+        </select>
+      </label>
+      <label class="small">Project
+        {{template "chat-project-select" (dict "Projects" $c.Projects "ProjectID" $c.ProjectID "OOB" false)}}
+      </label>
+    </div>
+    <div id="chat-log" class="chat-log" aria-live="polite"
+      _="init set my scrollTop to my scrollHeight end
+         on htmx:afterSwap or htmx:sseMessage set my scrollTop to my scrollHeight end">
+      {{range $c.Messages}}{{template "chat-message" .}}{{else}}<p id="chat-empty" class="muted small">Ask about a project, or pick “None” to plan a new one.</p>{{end}}
+    </div>
+    <div class="chat-input">
+      <label for="chat-input" class="visually-hidden">Message</label>
+      <textarea id="chat-input" name="message" rows="3" required maxlength="100000" placeholder="Message Claude (Enter to send, Shift+Enter for a new line)"
+        _="on keydown[key is 'Enter' and not shiftKey and not isComposing] halt the event then call (closest <form/>).requestSubmit()"></textarea>
+      <button type="submit">Send</button>
+    </div>
+    {{if $c.HasAPIKey}}
+    {{/* Token estimate for the next reply (issue #45), refreshed as the
+         draft, model or project changes and after each message. */}}
+    <div id="chat-estimate" class="small muted chat-estimate" aria-live="polite"
+      hx-post="/chat/estimate" hx-include="closest form" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace"
+      hx-trigger="load, input from:#chat-input delay:1s, change from:#chat-model, change from:#chat-project, estimate, htmx:sseClose from:#chat-log"></div>
+    {{end}}
+  </form>
+</section>
+{{end}}
+
+{{define "chat-turn"}}
+<input type="hidden" id="chat-id" name="chat_id" value="{{.Data.ChatID}}" hx-swap-oob="true">
+{{if .Data.First}}<div id="chat-empty" hx-swap-oob="delete"></div>{{end}}
+{{range .Data.Messages}}{{template "chat-message" .}}{{end}}
+{{end}}
+
+{{define "chat-message-fragment"}}{{template "chat-message" .Data.Message}}{{with .Data.Select}}{{template "chat-project-select" .}}{{end}}{{with .Data.History}}{{template "chat-history" .}}{{end}}{{end}}
+
+{{/* The chat's project selector. A finished reply re-renders it out of band,
+     because the chat's tools may have attached the chat to a new project. */}}
+{{define "chat-project-select"}}
+<select name="project_id" id="chat-project"{{if .OOB}} hx-swap-oob="true"{{end}}>
+  <option value="" {{if not .ProjectID}}selected{{end}}>None (new project)</option>
+  {{range .Projects}}<option value="{{.ID}}" {{if eq .ID $.ProjectID}}selected{{end}}>{{.Name}}</option>{{end}}
+</select>
+{{end}}
+
+{{define "chat-estimate"}}{{with .Data}}{{if .Problem}}<span title="{{.Problem}}">Token estimate unavailable</span>{{else}}≈ {{num .Tokens}} input tokens for the next reply (system prompt, conversation, draft and tools; counted by the Anthropic API){{end}}{{end}}{{end}}

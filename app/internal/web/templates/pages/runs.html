@@ -1,0 +1,26 @@
+{{define "title"}}Runs{{end}}
+{{define "content"}}
+<div class="page-head">
+  <h1>Runs</h1>
+  <nav class="row small" aria-label="Filter runs">
+    {{range .Data.Filters}}<a href="/runs{{if .Key}}?status={{.Key}}{{end}}" {{if eq .Key $.Data.Filter}}aria-current="page" class="badge"{{end}}>{{.Label}}</a>
+    {{end}}
+  </nav>
+</div>
+{{template "runs-table" .}}
+{{end}}
+
+{{/* Polls while a run is active. */}}
+{{define "runs-table"}}{{$d := .Data}}
+<div id="runs-table" {{if $d.AnyActive}}hx-get="/runs?status={{$d.Filter}}&amp;offset={{$d.Offset}}" hx-trigger="every 5s" hx-swap="outerHTML"{{end}}>
+{{if $d.Runs}}
+{{template "run-table" (dict "Runs" $d.Runs "Project" true "Tokens" true)}}
+<div class="row">
+  {{if $d.Offset}}<a href="/runs?status={{$d.Filter}}">Newest</a>{{end}}
+  {{if $d.NextPage}}<a href="/runs?status={{$d.Filter}}&amp;offset={{$d.NextPage}}">Older →</a>{{end}}
+</div>
+{{else}}
+<div class="card"><p class="muted">No runs here yet. Start one from a <a href="/workflows">workflow</a>.</p></div>
+{{end}}
+</div>
+{{end}}

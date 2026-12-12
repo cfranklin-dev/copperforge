@@ -1,0 +1,106 @@
+{{/* Git configuration tab: the repository panel, re-rendered in place by
+     its buttons (#repo-panel swaps). */}}
+{{define "repo-panel"}}
+{{$r := .Data}}{{$p := $r.Project}}{{$st := $r.Status}}
+<section id="repo-panel" class="card stack">
+  <div class="card-head">
+    <h2>Git repository</h2>
+    <div class="actions">
+    {{if $p.RepoURL}}
+    <a class="button secondary small" href="/projects/{{$p.ID}}/analyze" title="Have Claude read the repository and write the project context">Analyze with Claude</a>
+    <button type="button" class="secondary small" hx-post="/projects/{{$p.ID}}/repo/import" hx-disabled-elt="this" title="Detect the default branch and fill an empty description and context from README, AGENTS.md and CLAUDE.md">Import from repository</button>
+    {{end}}
+    <button type="button" class="secondary small" hx-post="/projects/{{$p.ID}}/repo/check" hx-target="#repo-panel" hx-swap="outerHTML"
+      hx-disabled-elt="this">{{if $p.RepoURL}}Check connection{{else}}Prepare repository{{end}}</button>
+    </div>
+  </div>
+  {{with $r.Message}}<div class="alert ok small">{{.}}</div>{{end}}
+  {{with $r.Warning}}<div class="alert warn small">{{.}}</div>{{end}}
+  <p class="small">
+    {{if $p.RepoURL}}Clone of <code>{{$p.RepoURL}}</code>; {{if $p.GitPush}}run branches are pushed only from their run page{{else}}pushing is off{{end}}.{{if not $p.AutoSync}} Nothing is pushed automatically.{{end}}
+    {{else}}Local repository (no remote).{{end}}
+    Runs commit to <code>agentflow/run-&lt;id&gt;</code>.
+  </p>
+  <div class="row small">
+    <span>Path: <code>{{$st.Path}}</code></span>
+    {{if $st.Busy}}<span class="muted">Busy saving a run; reload for details.</span>
+    {{else if $st.Exists}}
+    <span>Run branches: {{$st.RunBranches}}{{with $st.LatestBranch}} (latest <code>{{.}}</code>){{end}}</span>
+    {{with $st.BaseCommit}}<span>Base: <code>{{$st.BaseRef}}</code> at <code>{{short .}}</code></span>{{end}}
+    {{else}}<span class="muted">Not created yet; it is set up when the first run finishes.</span>{{end}}
+  </div>
+  {{if and $st.Exists (not $st.Busy)}}
+  <div class="row small">
+    <strong>Download as zip</strong>
+    {{with $r.LatestRun}}<a class="button secondary small" href="/projects/{{$p.ID}}/download?run={{.ID}}" hx-boost="false"
+      title="Files of run #{{.ID}}'s branch">Latest run #{{.ID}} (<code>{{.GitBranch}}</code>)</a>{{end}}
+    {{if $st.BaseCommit}}<a class="button secondary small" href="/projects/{{$p.ID}}/download?ref=base" hx-boost="false"
+      title="Files of {{$st.BaseRef}}{{if $p.RepoURL}} as of the last fetch{{end}}"><code>{{$st.BaseRef}}</code> at <code>{{short $st.BaseCommit}}</code></a>{{end}}
+    {{if $p.RepoURL}}<span class="muted">(as of the last fetch)</span>{{end}}
+  </div>
+  {{end}}
+  {{if $r.HTTP}}
+  <p class="small">Access token: {{if $p.GitTokenSet}}saved{{else if $r.GlobalToken}}using the global Forgejo token{{else}}<span class="muted">none (works for public repositories; pushing needs one)</span>{{end}}
+    · <a href="/projects/{{$p.ID}}/edit">change</a></p>
+  {{else if and $r.SSH $r.Forge}}
+  <p class="small">Access token for issue and pull request reads: {{if $p.GitTokenSet}}saved{{else if $r.GlobalToken}}using the global Forgejo token{{else}}<span class="muted">none (public repositories only)</span>{{end}}
+    · <a href="/projects/{{$p.ID}}/edit">change</a></p>
+  {{end}}
+  {{with $r.Forge}}<p class="small">Issues and pull requests readable through the {{.}}.</p>{{end}}
+  {{if $r.SSH}}
+    <div class="row small">
+      <strong>Deploy key</strong>
+      <span class="muted">Add it to the repository on your git server{{if $p.GitPush}} with write access{{end}}.</span>
+      <span class="actions push">
+      {{if $p.SSHPublicKey}}{{template "copy-button" "#deploy-key"}}{{end}}
+      <button type="button" class="secondary small" hx-post="/projects/{{$p.ID}}/repo/deploy-key" hx-target="#repo-panel" hx-swap="outerHTML"
+        hx-confirm="Generate a new deploy key? The old key stops working for Copperforge; remove it from your git server.">{{if $p.SSHPublicKey}}New key{{else}}Generate key{{end}}</button>
+      </span>
+    </div>
+    {{if $p.SSHPublicKey}}<pre id="deploy-key" class="small">{{$p.SSHPublicKey}}</pre>{{end}}
+    <div class="row small">
+      <span>Host key: {{if $r.HostKeyFP}}<code>{{$r.HostKeyFP}}</code> for <code>{{$r.HostKeyHost}}</code> (pinned on first connection){{else}}<span class="muted">not pinned yet; the first connection pins it</span>{{end}}</span>
+      {{if $r.HostKeyFP}}
+      <button type="button" class="secondary small push" hx-post="/projects/{{$p.ID}}/repo/forget-host-key" hx-target="#repo-panel" hx-swap="outerHTML"
+        hx-confirm="Forget the pinned host key? Only do this if the server's key changed legitimately.">Forget host key</button>
+      {{end}}
+    </div>
+  {{end}}
+</section>
+{{end}}
+
+{{/* Automatic sync with the remote (issue #141): the toggle, the push
+     webhook's address and secret, and registering it on Forgejo. Re-rendered
+     in place by its buttons. Data: syncPanel. */}}
+{{define "sync-panel"}}{{$v := .Data}}{{$p := $v.Project}}
+<section id="sync-panel" class="card stack">
+  <div class="card-head">
+    <h2>Automatic sync</h2>
+    {{if $p.AutoSync}}<span class="badge s-succeeded">on</span>{{else}}<span class="badge s-canceled">off</span>{{end}}
+    <button type="button" class="{{if $p.AutoSync}}secondary {{end}}small push" hx-post="/projects/{{$p.ID}}/sync/toggle" hx-target="#sync-panel" hx-swap="outerHTML"
+      {{if not (or $p.AutoSync $v.CanEnable)}}disabled title="Needs a remote repository and Allow pushing"{{end}}
+      {{if not $p.AutoSync}}hx-confirm="Turn on automatic sync? Copperforge then pushes {{$p.DefaultBranch}} after every change, and commits pushed to {{$p.DefaultBranch}} or the prod branch elsewhere are pulled and deployed without a security review."{{end}}>{{if $p.AutoSync}}Turn off{{else}}Turn on{{end}}</button>
+  </div>
+  {{with $v.Message}}<div class="alert ok small">{{.}}</div>{{end}}
+  {{with $v.Warning}}<div class="alert error small" role="alert">{{.}}</div>{{end}}
+  <p class="small muted">Pushes <code>{{$p.DefaultBranch}}</code> after every change (prod is pushed on promote). Commits pushed elsewhere are pulled when the remote calls the project's push webhook, and deployed <strong>without a security review</strong>.
+    {{if not (or $p.AutoSync $v.CanEnable)}}Needs a remote repository and <a href="/projects/{{$p.ID}}/edit">Allow pushing</a>.{{end}}</p>
+  {{if $p.AutoSync}}
+  <div><strong class="small">Push webhook URL</strong><pre>{{$v.URL}}</pre></div>
+  <div class="row small">
+    <strong>Secret</strong> <code id="sync-secret">{{$v.Token}}</code>
+    <span class="actions push">
+      {{template "copy-button" "#sync-secret"}}
+      <button type="button" class="secondary small" hx-post="/projects/{{$p.ID}}/sync/rotate" hx-target="#sync-panel" hx-swap="outerHTML"
+        hx-confirm="Make a new secret? The remote's webhook stops working until it has the new one.">New secret</button>
+    </span>
+  </div>
+  {{with $v.ForgejoRepo}}
+  <div class="row small">
+    <button type="button" class="secondary small" hx-post="/projects/{{$p.ID}}/sync/forgejo" hx-target="#sync-panel" hx-swap="outerHTML" hx-disabled-elt="this">Register on {{.}}</button>
+
+  </div>
+  {{else}}<p class="small muted">Add a push webhook with this URL and secret to the remote repository.</p>{{end}}
+  {{end}}
+</section>
+{{end}}

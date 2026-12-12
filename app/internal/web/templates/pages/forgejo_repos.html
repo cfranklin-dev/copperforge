@@ -1,0 +1,47 @@
+{{define "title"}}Import from Forgejo{{end}}
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head">
+  <h1>Import from Forgejo</h1>
+  <div class="actions"><a class="button secondary" href="/projects">Projects</a></div>
+</div>
+<p class="muted small">Repositories on <code>{{$d.Base}}</code> that the configured token can see. Creating a project clones the repository,
+  detects its default branch and fills the description and context from its README, <code>AGENTS.md</code> and <code>CLAUDE.md</code>.
+  The project uses the global Forgejo token until you give it one of its own.</p>
+<form class="card filters" method="get" action="/forgejo/repos">
+  <label>Search <input type="search" name="q" value="{{$d.Query}}" maxlength="100"></label>
+  <div class="actions"><button type="submit" class="small">Search</button></div>
+</form>
+{{with $d.Error}}<div class="alert error">{{.}}</div>{{end}}
+{{if $d.Repos}}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Repository</th><th>Default branch</th><th></th></tr></thead>
+  <tbody>
+  {{range $d.Repos}}
+  <tr>
+    <td><a href="{{.HTMLURL}}" rel="noopener noreferrer" target="_blank">{{.FullName}}</a>
+      {{if .Private}}<span class="badge s-canceled">private</span>{{end}}
+      {{- if .Archived}}<span class="badge s-canceled">archived</span>{{end}}
+      {{- if .Empty}}<span class="badge s-pending">empty</span>{{end}}
+      {{with .Description}}<div class="muted small">{{truncate 140 .}}</div>{{end}}</td>
+    <td><code>{{.DefaultBranch}}</code></td>
+    <td class="num">
+      {{with index $d.Have (lower .FullName)}}<a class="button secondary small" href="/projects/{{.}}">Open project</a>
+      {{else}}<form method="post" action="/forgejo/import" hx-disabled-elt="find button">
+        <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+        <input type="hidden" name="repo" value="{{.FullName}}">
+        <button type="submit" class="small">Create project</button>
+      </form>{{end}}
+    </td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+<div class="row">
+  {{if gt $d.Page 1}}<a href="/forgejo/repos?q={{$d.Query}}&amp;page={{add $d.Page -1}}">← Previous</a>{{end}}
+  {{if $d.More}}<a href="/forgejo/repos?q={{$d.Query}}&amp;page={{add $d.Page 1}}">Next →</a>{{end}}
+</div>
+{{else if not $d.Error}}<div class="card"><p class="muted">No repositories found.</p></div>{{end}}
+{{end}}

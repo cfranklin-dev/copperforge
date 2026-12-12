@@ -1,0 +1,40 @@
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}
+{{$f := .Data}}{{$x := $f.Extra}}
+<div class="page-head"><h1>Add node</h1></div>
+{{if $x.URLProblem}}<div class="alert error">{{$x.URLProblem}}</div>
+{{else if $x.Insecure}}<div class="alert warn">Nodes would reach Copperforge over plain http: the install script, the agent download, enrollment and the agent's connection
+  would not be encrypted, so anyone on the path could read or change them. Use an https node URL (Settings → Nodes) unless the servers reach Copperforge over a private network.</div>{{end}}
+{{if and (not $x.Build.Built) (not $x.RunnerOK)}}<div class="alert error">Copperforge builds the coppersmith agent on the runner service when you add the first node,
+  and the runner is not configured. Start the runner service (compose profile <code>sandbox</code>, a legacy name) and set <code>AGENTFLOW_RUNNER_URL</code> and
+  <code>AGENTFLOW_RUNNER_TOKEN</code> (see the deployment guide).</div>{{end}}
+{{template "field-error" index $f.Errors "url"}}
+{{template "field-error" index $f.Errors "build"}}
+<form class="card stack" method="post" action="/nodes">
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <div class="form-grid">
+    <div>
+      <label for="name">Name <span class="hint">(letters, digits, dots, dashes)</span></label>
+      <input id="name" name="name" type="text" value="{{$f.Get "name"}}" required maxlength="63" autofocus spellcheck="false" placeholder="web-1">
+      {{template "field-error" index $f.Errors "name"}}
+    </div>
+    <div>
+      <label for="role">Role</label>
+      <select id="role" name="role">
+        <option value="dev" {{if eq ($f.Get "role") "dev"}}selected{{end}}>Dev: runs the dev branch</option>
+        <option value="prod" {{if eq ($f.Get "role") "prod"}}selected{{end}}>Prod: runs the prod branch</option>
+      </select>
+      {{template "field-error" index $f.Errors "role"}}
+    </div>
+  </div>
+  <label class="checkbox"><input type="checkbox" name="docker" {{if eq ($f.Get "docker") "on"}}checked{{end}}>
+    <span>Docker: run apps in rootless Docker under the unprivileged <code>coppersmith</code> user</span></label>
+  <label class="checkbox"><input type="checkbox" name="firewall" {{if eq ($f.Get "firewall") "on"}}checked{{end}}>
+    <span>Firewall (ufw): allow only SSH, 80 and 443 (more ports on the node's Settings)</span></label>
+  <label class="checkbox"><input type="checkbox" name="auto_upgrades" {{if eq ($f.Get "auto_upgrades") "on"}}checked{{end}}>
+    <span>Unattended security upgrades, without automatic reboots</span></label>
+  <p class="small muted">The server is set up with these settings when you approve it.</p>
+  <p class="small muted">Nodes reach Copperforge at <code>{{$x.URL}}</code>. Change it under Settings if servers should use another address.</p>
+  <div class="actions"><button type="submit">Add node</button><a class="button secondary" href="/nodes">Cancel</a></div>
+</form>
+{{end}}

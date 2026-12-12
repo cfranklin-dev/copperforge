@@ -1,0 +1,30 @@
+{{define "title"}}Nodes{{end}}
+{{define "content"}}
+{{$d := .Data}}
+<div class="page-head">
+  <div><h1>Nodes</h1><div class="muted small">Debian/Ubuntu servers running the coppersmith agent; it connects out, so no open ports are needed.</div></div>
+  <div class="actions"><a class="button" href="/nodes/new">Add node</a></div>
+</div>
+{{if $d.Build.Building}}<div class="alert">Copperforge is building the coppersmith agent on the runner service. Install commands wait for it.</div>
+{{else if $d.Build.Err}}<div class="alert error">The coppersmith agent could not be built: {{$d.Build.Err}}</div>{{end}}
+{{if $d.Nodes}}
+<div class="table-wrap">
+<table>
+  <thead><tr><th>Name</th><th>Role</th><th>Status</th><th>Server</th><th>Last seen</th></tr></thead>
+  <tbody>
+  {{range $d.Nodes}}
+  <tr>
+    <td><a href="/nodes/{{.ID}}">{{.Name}}</a></td>
+    <td>{{.Role}}{{if .Docker}} <span class="muted small">· Docker</span>{{end}}</td>
+    <td>{{template "node-badge" .}}{{if .Outdated}} <span class="muted small">update pending</span>{{end}}</td>
+    <td>{{with .Hostname}}{{.}}{{else}}<span class="muted">not enrolled</span>{{end}}</td>
+    <td>{{with .LastSeenAt}}{{template "time" .}}{{else}}<span class="muted">never</span>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+</div>
+{{else}}
+{{template "empty-card" (dict "Text" "No nodes yet." "Href" "/nodes/new" "Label" "Add a node")}}
+{{end}}
+{{end}}
