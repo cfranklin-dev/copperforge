@@ -105,7 +105,8 @@ func TestRunEventsStream(t *testing.T) {
 	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 		page := a.get("/runs/" + itoa(id)).Body.String()
 		if strings.Contains(page, `sse-swap="act-`) {
-			if !strings.Contains(page, "Getting started…") || !strings.Contains(page, `class="step-stream"`) || !strings.Contains(page, `hx-preserve="true"`) {
+			if !strings.Contains(page, "Getting started…") || !strings.Contains(page, `class="step-stream"`) || !strings.Contains(page, `hx-preserve="true"`) ||
+				!strings.Contains(page, `aria-live="off" data-follow>`) || !strings.Contains(page, "/static/js/follow.") {
 				t.Fatalf("running step markup: %s", page)
 			}
 			break

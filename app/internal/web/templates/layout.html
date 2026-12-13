@@ -15,6 +15,7 @@
 <script src="{{asset "js/confirm.js"}}" defer></script>
 <script src="{{asset "js/shell.js"}}" defer></script>
 <script src="{{asset "js/wizard.js"}}" defer></script>
+<script src="{{asset "js/follow.js"}}" defer></script>
 </head>
 <body hx-boost="true"{{with .CSRF}} hx-headers='{"X-CSRF-Token":"{{.}}"}'{{end}}>
 {{if or .Portal .ShowNav}}

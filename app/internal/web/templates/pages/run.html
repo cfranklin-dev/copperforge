@@ -137,12 +137,14 @@
       {{if eq .Status "running"}}
         {{/* Issue #158: the step's latest activity, live over SSE (act-<id>); the
              full stream sits behind an expander that keeps receiving output while
-             closed, and hx-preserve keeps it (open or not) across panel refreshes. */}}
+             closed, and hx-preserve keeps it (open or not) across panel refreshes.
+             data-follow (issue #188, js/follow.js): opening it starts at the end
+             and follows new lines unless the reader scrolled up. */}}
         <p class="step-activity small" id="act-{{.ID}}" sse-swap="act-{{.ID}}" hx-swap="innerHTML">{{or .LatestAction "Getting started…"}}</p>
         <details class="step-stream" id="stream-{{.ID}}" hx-preserve="true">
           <summary class="small">Live output</summary>
           <div sse-swap="snap-{{.ID}}" hx-target="#out-{{.ID}}" hx-swap="innerHTML" hidden></div>
-          <pre id="out-{{.ID}}" sse-swap="delta-{{.ID}}" hx-swap="beforeend" aria-live="off">{{.Output}}</pre>
+          <pre id="out-{{.ID}}" sse-swap="delta-{{.ID}}" hx-swap="beforeend" aria-live="off" data-follow>{{.Output}}</pre>
         </details>
       {{else}}
       {{with .LatestAction}}<p class="step-activity small muted">Last activity: {{.}}</p>{{end}}
