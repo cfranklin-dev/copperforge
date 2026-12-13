@@ -408,10 +408,10 @@ func (s *Server) generateReply(ctx context.Context, chatID, replyID int64) store
 	switch {
 	case err != nil && errors.Is(context.Cause(ctx), context.Canceled):
 		out.Error = "interrupted: the server shut down"
+	case errors.Is(err, llm.ErrToolTurns):
+		out.Error = fmt.Sprintf("the reply was stopped after %d model requests without finishing; ask for a smaller part of the work at a time", res.Timing.Requests)
 	case err != nil:
 		out.Error = llm.Describe(err)
-	case errors.Is(err, llm.ErrToolTurns):
-		out.Error = "the reply used too many tool calls and was stopped"
 	case res.StopReason == "refusal":
 		out.Error = "the model declined to respond"
 		if res.RefusalExplanation != "" {

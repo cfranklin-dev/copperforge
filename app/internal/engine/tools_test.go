@@ -13,6 +13,8 @@ import (
 
 	"copperforge/internal/forge"
 	"copperforge/internal/llm"
+	"copperforge/internal/profile"
+	"copperforge/internal/prompt"
 	"copperforge/internal/repotools"
 	"copperforge/internal/store"
 )
@@ -51,6 +53,68 @@ func (f *fakeWorkspaces) ForStep(_ context.Context, _ store.Run, stepID int64) (
 		return nil, f.err
 	}
 	return f.ws, nil
+}
+
+type fakeToolSession struct{ tools []llm.Tool }
+
+func (f fakeToolSession) Tools() []llm.Tool                                { return f.tools }
+func (f fakeToolSession) Instructions() string                             { return "" }
+func (f fakeToolSession) IsTool(string) bool                               { return false }
+func (f fakeToolSession) Run(context.Context, llm.ToolCall) llm.ToolResult { return llm.ToolResult{} }
+
+// TestStepRequestLimit checks which steps get the higher request limit
+// (issue #182): the app builder and steps whose dev node tools work.
+func TestStepRequestLimit(t *testing.T) {
+	build, _ := profile.Lookup(profile.Build)
+	node := fakeToolSession{tools: []llm.Tool{{Name: "dev_node_check"}}}
+	for name, c := range map[string]struct {
+		st   store.RunStep
+		dn   ToolSession
+		want int
+	}{
+		"plain":       {store.RunStep{AgentName: "Coder", RepoAccess: store.RepoWrite}, nil, 0},
+		"builder":     {store.RunStep{AgentName: build.Name, RepoAccess: store.RepoWrite}, nil, LongMaxToolTurns},
+		"dev node":    {store.RunStep{AgentName: "Coder", RepoAccess: store.RepoWrite, NodeTools: true}, node, LongMaxToolTurns},
+		"no dev node": {store.RunStep{AgentName: "Coder", RepoAccess: store.RepoWrite, NodeTools: true}, fakeToolSession{}, 0},
+	} {
+		req := StepRequest(c.st, llm.Model{ID: "m"}, "x", prompt.Project{}, nil, c.dn, nil, false, 0)
+		if req.MaxToolTurns != c.want {
+			t.Errorf("%s: limit %d, want %d", name, req.MaxToolTurns, c.want)
+		}
+		if !strings.Contains(req.System, "together in one message") {
+			t.Errorf("%s: the tool instructions do not ask for grouped calls", name)
+		}
+	}
+}
+
+// TestStepRequestLimitFails checks that a step out of requests fails with
+// advice and that later steps do not run (issue #182).
+func TestStepRequestLimitFails(t *testing.T) {
+	for want, c := range map[string]struct {
+		res llm.Result
+		err error
+	}{
+		"60 requests": {llm.Result{Text: "half"}, fmt.Errorf("%w (60 requests)", llm.ErrToolTurns)},
+		// The agent wrapped up in time but says work is missing.
+		"unfinished: the tests": {llm.Result{Text: "half", StopReason: "end_turn", Unfinished: "the tests"}, nil},
+	} {
+		h := newHarness(t, []store.Step{
+			{Name: "Write", PromptTemplate: "write", RepoAccess: store.RepoWrite},
+			{Name: "Next", PromptTemplate: "next"},
+		})
+		h.engine.opts.Workspaces = &fakeWorkspaces{ws: &fakeWS{files: map[string]string{}}}
+		h.fake.Respond = func(context.Context, llm.Request) (llm.Result, error) { return c.res, c.err }
+		h.start()
+		id := h.enqueue("x")
+		h.waitStatus(id, store.RunFailed)
+		st := h.steps(id)[0]
+		if st.Status != store.StepFailed || st.Output != "half" || !strings.Contains(st.Error, want) || !strings.Contains(st.Error, "smaller task") {
+			t.Fatalf("step %s, output %q, error %q", st.Status, st.Output, st.Error)
+		}
+		if n := len(h.fake.Calls()); n != 1 {
+			t.Fatalf("%s: %d model calls", want, n)
+		}
+	}
 }
 
 // TestRepoToolsInSteps checks that steps get the tools of their access

@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -425,8 +427,81 @@ func TestGenerateToolTurnLimit(t *testing.T) {
 		Tools:   []Tool{{Name: "read_file"}},
 		RunTool: func(context.Context, ToolCall) ToolResult { n++; return ToolResult{Content: "x"} },
 	}, nil)
-	if err != ErrToolTurns || n != 2 {
+	if !errors.Is(err, ErrToolTurns) || !strings.Contains(err.Error(), "3 requests") || n != 2 {
 		t.Fatalf("err = %v after %d tool calls", err, n)
+	}
+}
+
+// Issue #182: near the request limit the model is told to finish, after the
+// tool results and without touching the system prompt.
+func TestGenerateTurnNotes(t *testing.T) {
+	var bodies []map[string]any
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		m := map[string]any{}
+		_ = json.Unmarshal(b, &m)
+		bodies = append(bodies, m)
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w, toolUseSSE)
+	}))
+	t.Cleanup(ts.Close)
+	c := NewAnthropic(staticKey("sk-test"), option.WithBaseURL(ts.URL), option.WithMaxRetries(0))
+	_, err := c.Generate(context.Background(), Request{
+		Model: Lookup(Catalog(nil), "claude-opus-5-5"), System: "sys", Prompt: "x", MaxToolTurns: 12,
+		Tools:   []Tool{{Name: "read_file"}},
+		RunTool: func(context.Context, ToolCall) ToolResult { return ToolResult{Content: "x"} },
+	}, nil)
+	if !errors.Is(err, ErrToolTurns) || len(bodies) != 12 {
+		t.Fatalf("err = %v after %d requests", err, len(bodies))
+	}
+	for i, body := range bodies {
+		if i > 0 && !reflect.DeepEqual(body["system"], bodies[0]["system"]) {
+			t.Fatalf("request %d changed the system prompt", i+1)
+		}
+		msgs := body["messages"].([]any)
+		content := msgs[len(msgs)-1].(map[string]any)["content"].([]any)
+		left := len(bodies) - i // requests left, this one included
+		last := content[len(content)-1].(map[string]any)
+		if left != 10 && left != 3 {
+			if i > 0 && len(content) != 1 {
+				t.Fatalf("%d left: unexpected content %v", left, content)
+			}
+			continue
+		}
+		text, _ := last["text"].(string)
+		if len(content) != 2 || content[0].(map[string]any)["type"] != "tool_result" || !strings.Contains(text, fmt.Sprintf("%d requests left", left)) {
+			t.Fatalf("%d left: content %v", left, content)
+		}
+	}
+}
+
+// A reply written after the note can say that work is missing; the same line
+// means nothing when the model was not told to wrap up (issue #182).
+func TestGenerateUnfinished(t *testing.T) {
+	for _, c := range []struct {
+		max  int
+		want string
+	}{{4, "the tests"}, {30, ""}} {
+		n := 0
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			n++
+			w.Header().Set("Content-Type", "text/event-stream")
+			if n == 1 {
+				_, _ = io.WriteString(w, toolUseSSE)
+				return
+			}
+			_, _ = io.WriteString(w, strings.Replace(sseBody, `"text":" world"`, `"text":"\n[unfinished] the tests"`, 1))
+		}))
+		t.Cleanup(ts.Close)
+		cl := NewAnthropic(staticKey("sk-test"), option.WithBaseURL(ts.URL), option.WithMaxRetries(0))
+		res, err := cl.Generate(context.Background(), Request{
+			Model: Lookup(Catalog(nil), "claude-opus-5-5"), Prompt: "x", MaxToolTurns: c.max,
+			Tools:   []Tool{{Name: "read_file"}},
+			RunTool: func(context.Context, ToolCall) ToolResult { return ToolResult{Content: "x"} },
+		}, nil)
+		if err != nil || !strings.Contains(res.FinalText, "[unfinished] the tests") || res.Unfinished != c.want {
+			t.Errorf("limit %d: unfinished %q, text %q, err %v", c.max, res.Unfinished, res.FinalText, err)
+		}
 	}
 }
 

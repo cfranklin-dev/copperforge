@@ -159,7 +159,43 @@ type Image struct {
 type ToolFunc func(ctx context.Context, call ToolCall) ToolResult
 
 // DefaultMaxToolTurns bounds the requests made for one tool-using generation.
-const DefaultMaxToolTurns = 30
+// One request can carry several tool calls.
+const DefaultMaxToolTurns = 60
+
+// turnNotes are the numbers of requests left at which the tool loop tells the
+// model to wrap up (issue #182): once with time to finish, once at the end.
+var turnNotes = [...]int{10, 3}
+
+// unfinishedMark starts the line in which a model told to wrap up says what
+// it left undone (issue #182).
+const unfinishedMark = "[unfinished]"
+
+// unfinished returns what a wrapped-up reply says it left undone, or "".
+func unfinished(text string) string {
+	for _, line := range strings.Split(text, "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), unfinishedMark); ok {
+			if rest = strings.TrimSpace(rest); rest == "" {
+				rest = "no details given"
+			}
+			return rest
+		}
+	}
+	return ""
+}
+
+// turnNote is the note sent after a turn's tool results when left requests
+// remain, or "". It goes with the results, never into the system prompt,
+// which would change the cached prefix.
+func turnNote(left int) string {
+	const mark = " If any required work is then still missing, add a line to your final reply that starts with " + unfinishedMark + " and says what is missing; never present unfinished work as done."
+	switch left {
+	case turnNotes[0]:
+		return fmt.Sprintf("[Copperforge] %d requests left, including your final reply. Finish the essential work now: send independent tool calls together in one message and start nothing optional."+mark, left)
+	case turnNotes[1]:
+		return fmt.Sprintf("[Copperforge] Only %d requests left, including your final reply. Make only the calls you cannot do without, then write your final reply without calling tools."+mark, left)
+	}
+	return ""
+}
 
 // ErrToolTurns is returned when a generation keeps calling tools past its
 // request limit.
@@ -242,7 +278,11 @@ func CollapseBlankLines(s string) string {
 
 // Result is the outcome of a generation.
 type Result struct {
-	Text string // every turn's text plus tool activity lines
+	// Unfinished is what the model said it left undone after it was told to
+	// wrap up near the request limit (issue #182); "" = nothing. Callers
+	// that act on the work must not treat such a reply as a success.
+	Unfinished string
+	Text       string // every turn's text plus tool activity lines
 	// FinalText is the text of the last turn alone (issue #57): what later
 	// workflow steps receive.
 	FinalText   string
@@ -451,6 +491,7 @@ func systemBlocks(system, prefix string) []anthropic.BetaTextBlockParam {
 // tool-use loop: the assistant turn is sent back whole (including thinking
 // and compaction blocks), all tool results of a turn go back in one user
 // message, and the stop reason of every turn is checked before tools run.
+// Near the request limit a note with the results tells the model to finish.
 // A Batch request without tools goes through the Message Batches API.
 func (a *Anthropic) Generate(ctx context.Context, req Request, onDelta func(string)) (Result, error) {
 	c, err := a.client(ctx)
@@ -475,6 +516,7 @@ func (a *Anthropic) Generate(ctx context.Context, req Request, onDelta func(stri
 	// is the same text as streamed (issue #158: blank lines collapsed).
 	var all Output
 	live := Output{Emit: emit}
+	noted := false // the model was told to wrap up
 	t := streamTimer{start: time.Now(), timing: &res.Timing}
 	for turn := 1; ; turn++ {
 		res.Timing.Requests++
@@ -496,7 +538,7 @@ func (a *Anthropic) Generate(ctx context.Context, req Request, onDelta func(stri
 		}
 		if turn >= maxTurns {
 			res.Text = all.String()
-			return res, ErrToolTurns
+			return res, fmt.Errorf("%w (%d requests)", ErrToolTurns, turn)
 		}
 		if req.Continue != nil {
 			if err := req.Continue(res); err != nil {
@@ -522,7 +564,14 @@ func (a *Anthropic) Generate(ctx context.Context, req Request, onDelta func(stri
 			res.Text = all.String()
 			return res, err
 		}
+		if note := turnNote(maxTurns - turn); note != "" {
+			noted = true
+			results = append(results, anthropic.NewBetaTextBlock(note))
+		}
 		params.Messages = append(params.Messages, msg.ToParam(), anthropic.NewBetaUserMessage(results...))
+	}
+	if noted {
+		res.Unfinished = unfinished(res.FinalText)
 	}
 	res.Text = all.String()
 	return res, nil

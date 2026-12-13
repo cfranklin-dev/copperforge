@@ -14,6 +14,7 @@ import (
 
 	"copperforge/internal/forge"
 	"copperforge/internal/llm"
+	"copperforge/internal/profile"
 	"copperforge/internal/prompt"
 	"copperforge/internal/repotools"
 	"copperforge/internal/store"
@@ -613,6 +614,11 @@ func StepRequest(st store.RunStep, model llm.Model, rendered string, project pro
 	// (issue #58) and give the model a budget to pace itself (issue #59).
 	req.ClearToolUses = true
 	req.TaskBudget = ToolTaskBudget
+	if p, ok := profile.Lookup(profile.Build); ok && st.AgentName == p.Name {
+		// The app builder writes a whole first version (issue #182). Runs
+		// snapshot only the name; agent names are unique.
+		req.MaxToolTurns = LongMaxToolTurns
+	}
 	if fc != nil {
 		req.System += forge.Instructions(fc)
 		req.Tools = append(req.Tools, forge.Tools()...)
@@ -622,7 +628,7 @@ func StepRequest(st store.RunStep, model llm.Model, rendered string, project pro
 		if tools := dn.Tools(); len(tools) > 0 {
 			req.Tools = append(req.Tools, tools...)
 			// Deploy, check, fix cycles take more turns than reading and writing.
-			req.MaxToolTurns = NodeToolsMaxToolTurns
+			req.MaxToolTurns = LongMaxToolTurns
 		}
 	}
 	if tp != nil {
@@ -632,9 +638,13 @@ func StepRequest(st store.RunStep, model llm.Model, rendered string, project pro
 	return req
 }
 
-// NodeToolsMaxToolTurns bounds the requests of a step with dev node tools
-// (issue #128); other tool steps get llm.DefaultMaxToolTurns.
-const NodeToolsMaxToolTurns = 60
+// LongMaxToolTurns bounds the requests of a step with dev node tools (issue
+// #128) and of the app builder (issue #182); other tool steps get
+// llm.DefaultMaxToolTurns.
+const LongMaxToolTurns = 120
+
+// requestLimitAdvice ends the error of a step that ran out of requests.
+const requestLimitAdvice = ". Retry starts the step over and discards its uncommitted changes; if it stops here again, give it a smaller task or split the work over several steps"
 
 // ToolTaskBudget is the task budget of a tool-using step (issue #59): the
 // tokens the model may generate and read in tool results over the whole
@@ -903,6 +913,10 @@ func (e *Engine) runStep(ctx context.Context, log *slog.Logger, run store.Run, s
 			msg = be.Msg
 			_ = e.store.AddEvent(bg, run.ID, "warn", "run.budget", fmt.Sprintf("Run #%d stopped during step %q: %s", run.ID, st.Name, msg))
 		}
+		if errors.Is(err, llm.ErrToolTurns) {
+			// Never a success: later steps would commit or merge unfinished work.
+			msg += requestLimitAdvice
+		}
 		log.Warn("step failed", "step", st.Name, "err", msg)
 		return fail(store.StepFailed, msg, res.Text, res)
 	}
@@ -922,6 +936,12 @@ func (e *Engine) runStep(ctx context.Context, log *slog.Logger, run store.Run, s
 		return fail(store.StepFailed, fmt.Sprintf("output was cut off at the agent's max output tokens (%d); raise it on the agent and retry", st.MaxTokens), res.Text, res)
 	case "model_context_window_exceeded":
 		return fail(store.StepFailed, "the prompt exceeded the model's context window; shorten the inputs", res.Text, res)
+	}
+	if res.Unfinished != "" {
+		// Later steps would commit or merge half the work (issue #182).
+		msg := "the agent ran short of model requests and left work unfinished: " + prompt.Truncate(res.Unfinished, prompt.MaxActionLen) + requestLimitAdvice
+		log.Warn("step failed", "step", st.Name, "err", msg)
+		return fail(store.StepFailed, msg, res.Text, res)
 	}
 	if strings.TrimSpace(res.Text) == "" {
 		return fail(store.StepFailed, "the model returned no text (stop reason "+res.StopReason+")", "", res)

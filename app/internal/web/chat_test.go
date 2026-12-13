@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -176,13 +177,23 @@ func TestChatValidationAndFailures(t *testing.T) {
 		t.Fatalf("refusal: %+v", m)
 	}
 
+	// So is running out of requests (issue #182), in its own chat.
+	e.fake.Respond = func(ctx context.Context, req llm.Request) (llm.Result, error) {
+		return llm.Result{Text: "partial", Timing: llm.Timing{Requests: 60}}, fmt.Errorf("%w (60 requests)", llm.ErrToolTurns)
+	}
+	first, _ := e.store.LatestChat(context.Background())
+	a.post("/chat", url.Values{"model": {"claude-opus-5-5"}, "message": {"big job"}})
+	if m := e.waitReply(lastReply(t, e.store).ID); m.Status != store.ChatFailed || !strings.Contains(m.Error, "stopped after 60 model requests") {
+		t.Fatalf("request limit: %+v", m)
+	}
+
 	// While a reply streams, another message is rejected.
 	release := make(chan struct{})
 	e.fake.Respond = func(ctx context.Context, req llm.Request) (llm.Result, error) {
 		<-release
 		return llm.Result{Text: "ok", StopReason: "end_turn"}, nil
 	}
-	c, _ := e.store.LatestChat(context.Background())
+	c := first
 	a.post("/chat", url.Values{"chat_id": {itoa(c.ID)}, "model": {"claude-opus-5-5"}, "message": {"one"}})
 	if rec := a.post("/chat", url.Values{"chat_id": {itoa(c.ID)}, "model": {"claude-opus-5-5"}, "message": {"two"}}); rec.Code != http.StatusConflict {
 		t.Errorf("busy: %d", rec.Code)
