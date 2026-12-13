@@ -46,11 +46,12 @@
           <a href="/workflows" {{if eq .Nav "workflows"}}aria-current="page"{{end}}>Workflows</a>
         </div>
       </details>
-      <details class="nav-group{{if or (eq .Nav "runs") (eq .Nav "activity")}} current{{end}}" _="on click from elsewhere remove @open from me">
+      <details class="nav-group{{if or (eq .Nav "runs") (eq .Nav "activity") (eq .Nav "approvals")}} current{{end}}" _="on click from elsewhere remove @open from me">
         <summary>Monitor</summary>
         <div class="nav-menu">
           <a href="/runs" {{if eq .Nav "runs"}}aria-current="page"{{end}}>Runs</a>
           <a href="/activity" {{if eq .Nav "activity"}}aria-current="page"{{end}}>Activity</a>
+          <a href="/approvals" {{if eq .Nav "approvals"}}aria-current="page"{{end}}>Approvals needed</a>
         </div>
       </details>
       <span class="nav-spacer"></span>

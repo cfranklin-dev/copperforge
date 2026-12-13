@@ -153,16 +153,32 @@ func TestNodeComposeScriptRuns(t *testing.T) {
 	}
 }
 
-func TestDevStopScriptFixed(t *testing.T) {
+func TestAppStopScriptFixed(t *testing.T) {
 	// Issue #162: the stop script interpolates nothing, never removes
 	// anything and runs in the app's directory.
-	req := DevStopExec("park-1", "shop")
-	if req.Dir != "shop" || len(req.Env) != 0 || len(req.Args) != 0 || req.Script != DevStopScript {
+	req := AppStopExec("park-1", "shop")
+	if req.Dir != "shop" || len(req.Env) != 0 || len(req.Args) != 0 || req.Script != AppStopScript {
 		t.Fatalf("exec %+v", req)
 	}
 	for _, bad := range []string{"docker rm", "docker compose", " down", "docker volume", "prune", "sudo"} {
-		if strings.Contains(DevStopScript, bad) {
+		if strings.Contains(AppStopScript, bad) {
 			t.Errorf("the stop script contains %q", bad)
 		}
+	}
+}
+
+func TestAppStartScript(t *testing.T) {
+	// Issue #194: starts only the app's own stopped containers.
+	req := AppStartExec("on-1", "shop")
+	if req.Dir != "shop" || len(req.Env) != 0 || len(req.Args) != 0 || req.Script != AppStartScript {
+		t.Fatalf("exec %+v", req)
+	}
+	out, err := runScript(t, AppStartScript, composeApp(t, ""), false, "FAKE_PS=1")
+	if err != nil || !strings.Contains(out, "docker ps -aq --filter label=com.docker.compose.project=cf_coolpw") || !strings.Contains(out, "docker start 0123abcd") {
+		t.Fatalf("start: err %v, output %q", err, out)
+	}
+	out, err = runScript(t, AppStartScript, composeApp(t, ""), false)
+	if err == nil || !strings.Contains(out, "redeploy it") || strings.Contains(out, "docker start") {
+		t.Fatalf("nothing to start: err %v, output %q", err, out)
 	}
 }

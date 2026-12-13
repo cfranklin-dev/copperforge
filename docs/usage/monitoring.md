@@ -4,9 +4,30 @@ Keep an eye on runs, spending and who did what.
 
 ## Dashboard and runs
 
-The **Dashboard** shows active and paused runs, failures and successes in the last 24 hours, tokens over 30 days, runs waiting for you, recent runs and activity. Refreshes every 10 seconds.
+The **Dashboard** shows active and paused runs, failures and successes in the last 24 hours, tokens over 30 days, everything waiting for you, recent runs and activity. Refreshes every 10 seconds.
 
 The **Runs** page lists every run, filterable by status.
+
+## Approvals needed
+
+**Monitor → Approvals needed** lists everything that waits for an administrator's decision, each with a link to the page where you make it:
+
+- runs paused at an approval gate
+- the latest deployment to prod or dev when its security review blocked it
+- tickets that may go against the project context, and drafted changes to that context
+- proposed container templates
+- imports and reconciles waiting for your next step
+- nodes that have enrolled and need approving
+
+The Dashboard shows the first ten under *Waiting for you*, and the [Projects list](projects.md#the-projects-list) counts them per project.
+
+## App health
+
+About once a minute, Copperforge checks every deployed app that is meant to be running. An app with a health check URL is online when that answers with a 2xx status; without one, when any of its addresses answers without a server error. Each address is also checked on its own, so the Projects list shows only those that work.
+
+An app counts as down after two failed checks in a row. Going down and coming back are logged in the project's activity. Nothing is checked while a deployment runs, or while the app is turned off or stopped because dev matches prod.
+
+The checks come from Copperforge itself, so an address that only works from elsewhere shows as offline.
 
 ## Chat
 

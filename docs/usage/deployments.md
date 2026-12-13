@@ -24,6 +24,17 @@ Each promotion deploys the new prod commit to the prod node (and *Deploy prod* /
 
 When a prod deployment succeeds and the prod branch's tip is the dev branch's tip, dev runs nothing prod does not, so Copperforge stops the dev app on the dev node (a fixed script, as `coppersmith`: it only stops the app's containers; volumes and the managed database stay) and leaves the dev environment's tunnel routes out of the node's tunnel, deleting their DNS records. The routes themselves are kept. The Deploy tab's *Environments* card shows dev as *stopped: same commit as prod*. The next dev deployment (a merge, or *Deploy to dev*) brings the routes back before it starts the app; if that deployment fails (a blocked review, say), dev is stopped again and its routes taken out, since the app is still not running. A route added or changed for a stopped dev is saved but takes effect only with the next dev deployment. If the dev node is offline, dev keeps running and the Logs tab says why.
 
+### Turning prod or dev off
+
+**Turn prod off** and **Turn dev off**, on the [Projects list](projects.md#the-projects-list) and the Deploy tab's *Environments* card, stop that environment's app. Its containers are stopped, not removed, so volumes and the managed database keep their data, and its tunnel routes are taken out until it is on again.
+
+It stays off until you turn it on or redeploy it. Merges, pushes from outside, promotions and uploads still change the branches but deploy nothing to it.
+
+- **Turn on** starts the same containers again, as they were last deployed. It also starts a dev that was stopped because it matches prod.
+- **Redeploy**, *Deploy to dev* and *Deploy anyway* deploy the current commit and turn the environment on.
+
+Both need the node to be online, and neither is possible during a deployment, an import or a reconcile.
+
 ### What a deployment does
 
 ![A deployment blocked by its security review, with the findings](../images/security-review.png)

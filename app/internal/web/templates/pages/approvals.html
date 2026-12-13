@@ -1,0 +1,22 @@
+{{/* Everything that waits for an administrator (issue #194). Data: approvalsData. */}}
+{{define "title"}}{{.Title}}{{end}}
+{{define "content"}}{{$d := .Data}}
+<div class="page-head">
+  <div><h1>Approvals needed</h1>{{with $d.Project}}<div class="muted small">Only <a href="/projects/{{.ID}}">{{.Name}}</a></div>{{end}}</div>
+  {{if $d.Project}}<div class="actions"><a class="button secondary" href="/approvals">All projects</a></div>{{end}}
+</div>
+<div id="approvals" hx-get="/approvals{{with $d.Project}}?project_id={{.ID}}{{end}}" hx-trigger="every 10s" hx-select="#approvals" hx-target="#approvals" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap">
+{{if $d.Rows}}
+<div class="table-wrap"><table>
+  <thead><tr><th>Waiting</th><th>Project</th><th>What to decide</th><th>Since</th><th></th></tr></thead>
+  <tbody>{{range $d.Rows}}<tr>
+    <td><a href="{{.URL}}">{{.What}}</a>{{with .Title}}<div class="muted small">{{truncate 120 .}}</div>{{end}}</td>
+    <td>{{if .ProjectID}}<a href="/projects/{{.ProjectID}}">{{.ProjectName}}</a>{{else}}<span class="muted">—</span>{{end}}</td>
+    <td>{{.Ask}}</td>
+    <td>{{template "time" .Since}}</td>
+    <td class="num"><div class="actions"><a class="button small" href="{{.URL}}">Review</a></div></td>
+  </tr>{{end}}</tbody>
+</table></div>
+{{else}}<div class="card"><p class="muted">Nothing is waiting for you.</p></div>{{end}}
+</div>
+{{end}}

@@ -61,6 +61,7 @@ func TestProjectLifecycle(t *testing.T) {
 	if rec := a.post(loc, url.Values{"name": {"Shop"}, "default_branch": {"develop"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("update: %d", rec.Code)
 	}
+	a.post("/projects/columns", url.Values{"column": {"branch"}}) // not a standard column
 	if !strings.Contains(a.get("/projects").Body.String(), "develop") {
 		t.Fatal("update not shown in list")
 	}

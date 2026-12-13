@@ -34,6 +34,20 @@ A project describes the software the agents work on:
 - **Context**: the most important field. Paste architecture notes, conventions, the tech stack, constraints, relevant code excerpts or an `AGENTS.md`, or let Claude write it (see below). The context is added to **every model call made for the project**: each workflow step gets it at the end of its agent's system prompt, inside `<project_context>` tags, and the chat includes it when the project is selected. A template can also place it in the prompt with `{{.Project.Context}}`; a step whose rendered prompt already contains the context does not get it a second time in the system prompt.
 - **Made in Copperforge footer** (on by default, also for imported and wizard-built projects): workflow steps and project chats are asked to give the project's web app a small footer line, "Made in Copperforge", linking to the [Copperforge repository](https://github.com/cfranklin-dev/copperforge). Agents add it once, in the shared layout where there is one, and only to HTML pages, not to APIs, command-line tools or libraries. Tick *Leave out the "Made in Copperforge" footer* on the project's edit page, or in the new-project wizard before the first build, to stop asking for it; agents then no longer add it, but a footer already in the code stays until someone removes it. Existing apps get the footer the next time a run changes their pages.
 
+## The Projects list
+
+**Projects** lists every project and refreshes itself every 10 seconds. These are its standard columns:
+
+| Column | Shows |
+|---|---|
+| **Health** | Whether prod and dev are online, stopped, turned off or not answering, with an alert when prod is down; and how many approvals the project needs, linked to [Approvals needed](monitoring.md#approvals-needed). |
+| **Tunnel URLs**, **Local URLs** | The app's Cloudflare tunnel hostnames and its address on the local network, per environment, only while they answer. |
+| **Agent action** | Each agent working right now with its latest action summary, linked to its run; otherwise the project's queued, running and paused runs. |
+| **Tickets** | How many tickets are open, and a **New ticket** button. |
+| **Actions** | Redeploy, troubleshoot a failed deployment or an app that does not answer, and [turn prod or dev off or on](deployments.md#turning-prod-or-dev-off). |
+
+**Columns** above the list chooses what you see: untick columns you don't need, or add **Repository**, **Branch** and **Workflows**. The choice is saved for your account; other administrators keep theirs. **Use the standard columns** goes back.
+
 ## The project page
 
 ### Addresses

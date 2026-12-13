@@ -70,7 +70,7 @@ func TestDevParkedWhenSameAsProd(t *testing.T) {
 	stops := func() int {
 		n := 0
 		for _, x := range w.all() {
-			if x.Script == deploy.DevStopScript && x.Dir == "shop" {
+			if x.Script == deploy.AppStopScript && x.Dir == "shop" {
 				n++
 			}
 		}

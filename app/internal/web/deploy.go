@@ -109,7 +109,8 @@ func (s *Server) startDeploymentOf(ctx context.Context, p store.Project, cfg sto
 
 // startDeploymentWith starts the deployment d describes: its commit,
 // trigger and environment, and optionally the branch and a reconcile's
-// trial template and health URL (issue #178).
+// trial template and health URL (issue #178). With d.TurnOn an environment
+// that is turned off comes back on (issue #194); without it, store.ErrEnvOff.
 func (s *Server) startDeploymentWith(ctx context.Context, p store.Project, cfg store.DeployConfig, d store.Deployment) (int64, error) {
 	commit, trigger, env := d.Commit, d.Trigger, d.Env
 	if !s.deploymentsOn(ctx, cfg) {
@@ -133,7 +134,8 @@ func (s *Server) startDeploymentWith(ctx context.Context, p store.Project, cfg s
 	if n, err := s.store.GetNode(ctx, nodeID); err == nil {
 		host = n.Name
 	}
-	id, err := s.store.CreateDeployment(ctx, store.Deployment{ProjectID: p.ID, Commit: commit, Branch: branch,
+	wasOff := d.TurnOn && cfg.Off(env)
+	id, err := s.store.CreateDeployment(ctx, store.Deployment{ProjectID: p.ID, TurnOn: d.TurnOn, Commit: commit, Branch: branch,
 		Trigger: trigger, Target: cfg.Target, Host: host, Env: env, NodeID: nodeID,
 		TrialTemplate: d.TrialTemplate, TrialHealthURL: d.TrialHealthURL})
 	if err != nil {
@@ -155,6 +157,9 @@ func (s *Server) startDeploymentWith(ctx context.Context, p store.Project, cfg s
 		}
 		bg := context.WithoutCancel(ctx)
 		wasParked := env == store.EnvDev && s.unparkDev(bg, p.ID) // issue #162
+		if wasOff {                                               // issue #194: the routes come back before the health check
+			s.appTurnedOn(bg, p.ID, env, nodeID, fmt.Sprintf("Deployment #%d turns %s on again", id, env))
+		}
 		s.deployer.Run(dctx, id)
 		if d, err := s.store.GetDeployment(bg, id); err == nil {
 			switch {
@@ -164,6 +169,7 @@ func (s *Server) startDeploymentWith(ctx context.Context, p store.Project, cfg s
 				s.reparkDev(bg, p, d) // the app is still stopped
 			}
 		}
+		s.checkHealthSoon()
 		s.startWantedDevDeploy(context.WithoutCancel(ctx), p.ID)
 		s.startWantedProdDeploy(context.WithoutCancel(ctx), p.ID) // pulled prod commits (issue #141)
 		// Agent updates wait for deployments (nodeBusy); offer any that waited.
@@ -188,9 +194,23 @@ func (s *Server) devDeploy(ctx context.Context, projectID int64, review bool) (i
 	return s.devDeployAs(ctx, projectID, trigger)
 }
 
+// redeployDev is devDeploy for a person who asked for this deployment: it
+// also turns dev on when it is off (issue #194).
+func (s *Server) redeployDev(ctx context.Context, projectID int64) (int64, error) {
+	trigger := store.TriggerDev
+	if viaMCP(ctx) {
+		trigger = store.TriggerDevAgent
+	}
+	return s.deployDevTip(ctx, projectID, trigger, true)
+}
+
 // devDeployAs is devDeploy with the deployment's trigger, which decides
 // whether it is reviewed (deploy.NeedsReview).
 func (s *Server) devDeployAs(ctx context.Context, projectID int64, trigger string) (int64, error) {
+	return s.deployDevTip(ctx, projectID, trigger, false)
+}
+
+func (s *Server) deployDevTip(ctx context.Context, projectID int64, trigger string, turnOn bool) (int64, error) {
 	review := trigger == store.TriggerDevMerged || trigger == store.TriggerDevAgent // a waiting deploy keeps its review
 	p, err := s.store.GetProject(ctx, projectID)
 	if err != nil {
@@ -203,6 +223,9 @@ func (s *Server) devDeployAs(ctx context.Context, projectID int64, trigger strin
 	if cfg.DevNodeID == 0 || cfg.Target != store.TargetNode || !s.deploymentsOn(ctx, cfg) {
 		return 0, errDeployNodeUnset
 	}
+	if cfg.DevOff && !turnOn {
+		return 0, store.ErrEnvOff
+	}
 	// Waits for the repository lock: this runs after merges and pulls,
 	// when a page or the context refresh may hold it for a moment, and
 	// giving up (ErrBusy) would silently drop the deployment.
@@ -213,7 +236,7 @@ func (s *Server) devDeployAs(ctx context.Context, projectID int64, trigger strin
 	if st.DevTip == "" {
 		return 0, errors.New(p.DefaultBranch + " has no commits yet")
 	}
-	id, err := s.startDeployment(ctx, p, cfg, st.DevTip, trigger, store.EnvDev)
+	id, err := s.startDeploymentWith(ctx, p, cfg, store.Deployment{Commit: st.DevTip, Trigger: trigger, Env: store.EnvDev, TurnOn: turnOn})
 	if errors.Is(err, store.ErrConflict) {
 		_ = s.store.SetDevWanted(ctx, projectID, true, review || cfg.DevReview, trigger == store.TriggerDevAgent || cfg.DevAgent)
 		_ = s.store.AddProjectEvent(ctx, projectID, "info", "deploy.dev_waiting", "A dev deployment waits for the running deployment to end")
@@ -249,6 +272,9 @@ func (s *Server) devAfterMerge(ctx context.Context, projectID int64) string {
 	if err != nil || cfg.DevNodeID == 0 || cfg.Target != store.TargetNode || !s.deploymentsOn(ctx, cfg) {
 		return ""
 	}
+	if cfg.DevOff { // issue #194: it stays off until a person turns it on
+		return "Dev is turned off, so it was not deployed."
+	}
 	_, attended := store.ActorFrom(ctx)
 	_, err = s.devDeploy(context.WithoutCancel(ctx), projectID, !attended)
 	switch {
@@ -274,6 +300,9 @@ type deployTab struct {
 	ProdConflictErr string            // why the conflict check failed
 	Deployed        *store.Deployment // latest succeeded to production
 	DevDeployed     *store.Deployment // latest succeeded to the dev node
+	ProdPower       bool              // prod can be turned off or on (issue #194)
+	DevPower        bool              // and dev
+	Locked          bool              // being imported or reconciled
 	ProdNode        string            // the prod node's name ("" = none)
 	DevNode         string            // the dev node's name ("" = none)
 	ProdTunnels     []string          // Cloudflare tunnel hostnames of the prod app (issue #142)
@@ -399,6 +428,11 @@ func (s *Server) loadDeployTab(ctx context.Context, p store.Project, form *formD
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return t, err
 	}
+	if t.Global && t.Config.Enabled && !t.Legacy {
+		t.ProdPower = t.Deployed != nil && t.Config.ProdNodeID != 0 && t.Deployed.NodeID == t.Config.ProdNodeID
+		t.DevPower = t.DevDeployed != nil && t.Config.DevNodeID != 0 && t.DevDeployed.NodeID == t.Config.DevNodeID
+	}
+	t.Locked = s.store.ImportLocked(ctx, p.ID)
 	if t.History, err = s.store.ListDeployments(ctx, p.ID, deployHistory); err != nil {
 		return t, err
 	}
@@ -678,6 +712,9 @@ func (s *Server) handleDeployPromote(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrConflict):
 		s.setFlash(w, r, "warn", msg+" Another deployment is still running; deploy prod again when it has finished.")
 		s.redirect(w, r, back)
+	case errors.Is(err, store.ErrEnvOff):
+		s.setFlash(w, r, "warn", msg+" "+prodOffNote)
+		s.redirect(w, r, back)
 	case err != nil:
 		s.setFlash(w, r, "error", msg+" Starting the deployment failed: "+err.Error())
 		s.redirect(w, r, back)
@@ -710,7 +747,7 @@ func (s *Server) handleDeployRun(w http.ResponseWriter, r *http.Request) {
 	case !s.deploymentsOn(ctx, cfg):
 		s.setFlash(w, r, "error", "Deployments are turned off.")
 	default:
-		id, err := s.startDeployment(ctx, p, cfg, st.ProdTip, store.TriggerManual, store.EnvProd)
+		id, err := s.startDeploymentWith(ctx, p, cfg, store.Deployment{Commit: st.ProdTip, Trigger: store.TriggerManual, Env: store.EnvProd, TurnOn: true})
 		if errors.Is(err, store.ErrConflict) {
 			s.setFlash(w, r, "warn", "A deployment is already running.")
 			break
@@ -731,7 +768,7 @@ func (s *Server) handleDeployDev(w http.ResponseWriter, r *http.Request) {
 	if !ok || !s.confirmed(w, r, "Deploying to dev") {
 		return
 	}
-	id, err := s.devDeploy(r.Context(), d.Project.ID, false)
+	id, err := s.redeployDev(r.Context(), d.Project.ID)
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		s.setFlash(w, r, "warn", "A deployment is running; the dev deployment starts when it ends.")
@@ -898,7 +935,7 @@ func (s *Server) handleDeploymentOverride(w http.ResponseWriter, r *http.Request
 		s.redirect(w, r, back)
 		return
 	}
-	id, err := s.startDeployment(ctx, v.Project, cfg, v.D.Commit, store.TriggerOverride, env)
+	id, err := s.startDeploymentWith(ctx, v.Project, cfg, store.Deployment{Commit: v.D.Commit, Trigger: store.TriggerOverride, Env: env, TurnOn: true})
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		s.setFlash(w, r, "warn", "A deployment is already running.")

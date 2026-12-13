@@ -410,7 +410,7 @@ func (s *Server) pushIngress(ctx context.Context, c *cloudflare.Client, tunnelID
 	var rules []cloudflare.Ingress
 	for _, r := range routes {
 		svc := s.routeService(ctx, r)
-		if svc == "" || s.routeParked(ctx, r) { // issue #162: a parked dev app is left out
+		if svc == "" || s.routeStopped(ctx, r) != "" { // a parked or turned off app is left out
 			continue
 		}
 		rules = append(rules, cloudflare.Ingress{Hostname: r.Hostname, Service: svc, NoVerify: r.NoVerify})
@@ -451,7 +451,7 @@ func (s *Server) applyTunnel(ctx context.Context, nodeID int64) error {
 	}
 	var errs []error
 	for _, r := range routes {
-		if s.routeParked(ctx, r) {
+		if note := s.routeStopped(ctx, r); note != "" {
 			if r.DNSRecordID != "" {
 				if err := c.DeleteRecord(ctx, r.ZoneID, r.DNSRecordID); err != nil {
 					_ = s.store.SetRouteDNS(ctx, r.ID, r.DNSRecordID, store.DNSError, err.Error())
@@ -459,7 +459,7 @@ func (s *Server) applyTunnel(ctx context.Context, nodeID int64) error {
 					continue
 				}
 			}
-			_ = s.store.SetRouteDNS(ctx, r.ID, "", store.DNSPending, parkNote)
+			_ = s.store.SetRouteDNS(ctx, r.ID, "", store.DNSPending, note)
 			continue
 		}
 		id, err := c.EnsureCNAME(ctx, r.ZoneID, r.ZoneName, r.Hostname, t.TunnelID)
@@ -786,11 +786,11 @@ func (s *Server) handleTunnelRouteSave(w http.ResponseWriter, r *http.Request) {
 	switch err := s.pushIngress(cctx, c, t.TunnelID, n.ID); {
 	case err != nil:
 		s.setFlash(w, r, "error", "The route was saved, but the tunnel could not be updated: "+err.Error())
-	case s.routeParked(ctx, saved):
-		// Issue #162: the record was made to check the name; a parked dev
-		// route keeps none until the next dev deployment.
+	case s.routeStopped(ctx, saved) != "":
+		// Issues #162, #194: the record was made to check the name; the route
+		// of a stopped app keeps none until the app runs again.
 		_ = s.applyTunnel(cctx, n.ID)
-		s.setFlash(w, r, "ok", "Route "+saved.Hostname+" saved. Dev is stopped while it runs prod's commit, so the route takes effect with the next dev deployment.")
+		s.setFlash(w, r, "ok", "Route "+saved.Hostname+" saved. It takes effect once the app runs again: "+s.routeStopped(ctx, saved)+".")
 	default:
 		s.setFlash(w, r, "ok", "Route "+saved.Hostname+" saved.")
 	}

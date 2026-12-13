@@ -323,6 +323,9 @@ func (s *Server) afterProdUpload(ctx context.Context, w http.ResponseWriter, r *
 	case errors.Is(err, store.ErrConflict):
 		s.setFlash(w, r, "warn", msg+" Another deployment is still running; deploy prod from the Deploy tab when it has finished.")
 		s.redirect(w, r, back)
+	case errors.Is(err, store.ErrEnvOff):
+		s.setFlash(w, r, "warn", msg+" "+prodOffNote)
+		s.redirect(w, r, back)
 	case err != nil:
 		s.setFlash(w, r, "error", msg+" Starting the deployment failed: "+err.Error())
 		s.redirect(w, r, back)

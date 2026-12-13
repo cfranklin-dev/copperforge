@@ -492,6 +492,12 @@ form.row label.checkbox { font-size: inherit; }
 .theme-options { display: grid; gap: .35rem; }
 .swatches { flex: none; border: 1px solid var(--damn-control); border-radius: var(--damn-radius); }
 
+/* One environment's state, address or buttons in a table cell (issue #194). */
+.env-line { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; }
+.env-line + .env-line { margin-top: .35rem; }
+.env-line form { margin: 0; }
+td.num > .env-line { justify-content: flex-end; }
+
 /* ---- Statuses -------------------------------------------------------- */
 /* Runs and steps (s-*), tickets (t-*) and priorities (p-*, issue #30). Every badge carries its word, so colour is never the only sign. */
 .badge { white-space: nowrap; }

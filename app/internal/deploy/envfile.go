@@ -187,7 +187,9 @@ func (p *Pipeline) ApplyEnv(ctx context.Context, projectID int64, env string, ar
 		return err
 	case !cfg.Enabled:
 		return errors.New("deployments are turned off for this project")
-	case env == store.EnvDev && cfg.DevParked:
+	case cfg.Off(env):
+		return errors.New("the " + env + " app is turned off; redeploying it brings the change")
+	case cfg.Stopped(env):
 		return errors.New("dev is stopped while it runs the same commit as prod; its next deployment brings the change")
 	}
 	sec, err := p.Store.DeploySecrets(ctx, projectID)

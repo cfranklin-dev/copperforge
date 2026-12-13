@@ -12,7 +12,7 @@
       {{- range .}}
       <span><span class="badge {{if eq .Env "prod"}}s-succeeded{{else}}s-queued{{end}}">{{.Env}}</span>
         {{- range .URLs}} <a href="{{.URL}}" hx-boost="false" target="_blank" rel="noopener noreferrer" title="{{if .Tunnel}}Through the node's Cloudflare tunnel{{else}}On the local network (the node's address and the app's public port){{end}}">{{.Label}}</a>{{end}}
-        {{- if .Stopped}} <span class="muted">(stopped: same commit as prod)</span>{{end}}</span>
+        {{- if .Off}} <span class="muted">(turned off)</span>{{else if .Stopped}} <span class="muted">(stopped: same commit as prod)</span>{{end}}</span>
       {{- end}}
     </div>
     {{- end}}

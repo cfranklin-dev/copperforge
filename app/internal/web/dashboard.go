@@ -9,13 +9,17 @@ import (
 
 type dashboardData struct {
 	Stats       store.RunStats
-	Awaiting    []store.Run
+	Awaiting    []approvalRow // the first of everything that waits for an administrator
+	MoreWaiting int           // how many more there are
 	Recent      []store.Run
 	Events      []store.Event
 	HasProjects bool
 	HasWorkflow bool
 	HasAPIKey   bool
 }
+
+// dashboardApprovals is how many waiting approvals the dashboard lists.
+const dashboardApprovals = 10
 
 func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -25,9 +29,12 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		s.serverError(w, r, err)
 		return
 	}
-	if d.Awaiting, err = s.store.ListRuns(ctx, store.RunFilter{Status: store.RunAwaitingApproval, Limit: 10}); err != nil {
+	if d.Awaiting, err = s.approvals(ctx, 0); err != nil {
 		s.serverError(w, r, err)
 		return
+	}
+	if n := len(d.Awaiting); n > dashboardApprovals {
+		d.Awaiting, d.MoreWaiting = d.Awaiting[:dashboardApprovals], n-dashboardApprovals
 	}
 	if d.Recent, err = s.store.ListRuns(ctx, store.RunFilter{Limit: 10}); err != nil {
 		s.serverError(w, r, err)

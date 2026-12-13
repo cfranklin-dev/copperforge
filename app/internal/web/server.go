@@ -86,7 +86,9 @@ type Server struct {
 	archives deployArchives // releases offered to nodes (issue #126)
 
 	dbLocks projectLocks // a project's deployments vs its nightly database backups (issue #127)
-	dbDumps dbDumpJobs   // database dumps made for download (issue #127)
+
+	healthNow chan struct{} // asks the app health loop for a check now (issue #194)
+	dbDumps   dbDumpJobs    // database dumps made for download (issue #127)
 
 	envApplies envApplies // .env changes being applied to running apps (issue #183)
 
@@ -142,6 +144,7 @@ func New(cfg config.Config, log *slog.Logger, st *store.Store, client llm.Client
 	})
 	s.fetchFile = download.New().Fetch
 	s.deployBroker = engine.NewBroker()
+	s.healthNow = make(chan struct{}, 1)
 	s.deployer = s.newDeployer()
 	s.nodeBuilder = &nodes.Builder{Dir: filepath.Join(cfg.DataDir, "coppersmith"), Source: copperforge.AgentSource, Log: log.With("component", "nodes")}
 	if s.runner != nil {
@@ -221,6 +224,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /projects/import", s.handleProjectImportForm)
 	s.mux.HandleFunc("POST /projects/import", s.handleProjectImport)
 	s.mux.HandleFunc("POST /projects", s.handleProjectSave)
+	s.mux.HandleFunc("POST /projects/columns", s.handleProjectColumns) // issue #194
 	s.mux.HandleFunc("GET /projects/{id}", s.handleProject)
 	s.mux.HandleFunc("GET /projects/{id}/agents", s.handleProjectAgents)
 	s.mux.HandleFunc("GET /projects/{id}/docs", s.handleProjectDocs)
@@ -278,6 +282,8 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /projects/{id}/deploy/conflict/resolve", s.unlessReconciling(s.handleProdConflictResolve))
 	s.mux.HandleFunc("POST /projects/{id}/deploy/run", s.handleDeployRun)
 	s.mux.HandleFunc("POST /projects/{id}/deploy/dev", s.handleDeployDev)
+	s.mux.HandleFunc("POST /projects/{id}/deploy/{env}/off", s.unlessReconciling(s.handleAppOff)) // issue #194
+	s.mux.HandleFunc("POST /projects/{id}/deploy/{env}/on", s.unlessReconciling(s.handleAppOn))
 	// Issue #126: nodes replaced SSH keys and cloud servers.
 	s.mux.HandleFunc("POST /projects/{id}/deploy/key", s.handleDeployGone)
 	s.mux.HandleFunc("POST /projects/{id}/deploy/forget-host-key", s.handleDeployGone)
@@ -405,6 +411,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /chat/messages/{id}/events", s.handleChatEvents)
 
 	s.mux.HandleFunc("GET /activity", s.handleActivity)
+	s.mux.HandleFunc("GET /approvals", s.handleApprovals) // issue #194
 
 	// Colour themes (issue #175): /theme and /themes/ are for everyone
 	// signed in, the rest for administrators.
@@ -606,6 +613,12 @@ func (s *Server) Run(ctx context.Context) error {
 	go func() {
 		defer s.chatWG.Done()
 		s.dbBackupLoop(s.chatCtx)
+	}()
+	// Whether the deployed apps answer, about once a minute (issue #194).
+	s.chatWG.Add(1)
+	go func() {
+		defer s.chatWG.Done()
+		s.appHealthLoop(s.chatCtx)
 	}()
 	// Resolved tickets nobody confirmed close after a week (issue #161).
 	s.chatWG.Add(1)

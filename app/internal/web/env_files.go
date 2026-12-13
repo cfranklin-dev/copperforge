@@ -166,7 +166,7 @@ func (s *Server) envPanel(r *http.Request, p store.Project, cfg store.DeployConf
 	if job.version == f.Version { // may be applied, with a failing health check
 		v.ApplyErr = job.err
 	}
-	if !v.Applied && connected && s.deploymentsOn(ctx, cfg) && !s.store.ImportLocked(ctx, p.ID) && (env != store.EnvDev || !cfg.DevParked) {
+	if !v.Applied && connected && s.deploymentsOn(ctx, cfg) && !s.store.ImportLocked(ctx, p.ID) && !cfg.Stopped(env) {
 		if dep, err := s.store.LastDeployed(ctx, p.ID, env); err == nil && dep.NodeID == nodeID {
 			v.CanApply = true
 		}

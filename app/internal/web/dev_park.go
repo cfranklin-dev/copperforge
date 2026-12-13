@@ -11,7 +11,7 @@ import (
 
 // Parking dev (issue #162): when a prod deployment succeeds and prod's
 // branch tip is dev's, dev runs nothing prod does not, so its app is
-// stopped on the dev node (deploy.DevStopScript, as coppersmith) and the
+// stopped on the dev node (deploy.AppStopScript, as coppersmith) and the
 // dev environment's tunnel routes are left out of the node's tunnel (the
 // route rows and their settings stay). The next dev deployment unparks
 // before it runs, so its routes and health check work again. Dev and prod
@@ -21,13 +21,25 @@ import (
 // parkNote is the DNS note of a parked dev route.
 const parkNote = "dev is stopped while it runs the same commit as prod; the next dev deployment restores the route"
 
-// routeParked reports whether a tunnel route belongs to a parked dev app.
-func (s *Server) routeParked(ctx context.Context, r store.TunnelRoute) bool {
-	if !r.App() || r.Env != store.EnvDev {
-		return false
+// offNote is the DNS note of a route whose app is turned off (issue #194).
+const offNote = "the app is turned off; turning it on or redeploying it restores the route"
+
+// routeStopped says why a tunnel route is left out of its tunnel: its app is
+// turned off, or it is a parked dev app. "" means it is served.
+func (s *Server) routeStopped(ctx context.Context, r store.TunnelRoute) string {
+	if !r.App() {
+		return ""
 	}
 	cfg, err := s.store.GetDeployConfig(ctx, r.ProjectID)
-	return err == nil && cfg.DevParked
+	switch {
+	case err != nil:
+		return ""
+	case cfg.Off(r.Env):
+		return offNote
+	case cfg.Stopped(r.Env):
+		return parkNote
+	}
+	return ""
 }
 
 // parkDevIfSame parks dev after the prod deployment d succeeded, when the
@@ -35,7 +47,7 @@ func (s *Server) routeParked(ctx context.Context, r store.TunnelRoute) bool {
 // project and leave dev running.
 func (s *Server) parkDevIfSame(ctx context.Context, p store.Project, d store.Deployment) {
 	cfg, err := s.store.GetDeployConfig(ctx, p.ID)
-	if err != nil || cfg.DevParked || cfg.DevWanted || cfg.DevNodeID == 0 || cfg.Target != store.TargetNode {
+	if err != nil || cfg.DevParked || cfg.DevOff || cfg.DevWanted || cfg.DevNodeID == 0 || cfg.Target != store.TargetNode {
 		return
 	}
 	if _, err := s.store.LastDeployed(ctx, p.ID, store.EnvDev); err != nil {
@@ -54,7 +66,7 @@ func (s *Server) parkDevIfSame(ctx context.Context, p store.Project, d store.Dep
 func (s *Server) parkDev(ctx context.Context, p store.Project, cfg store.DeployConfig, why, execID string) {
 	dir := store.AppDirName(cfg.DeployDir, p.Name)
 	var out bytes.Buffer
-	done, err := s.deployer.Nodes.Exec(ctx, cfg.DevNodeID, deploy.DevStopExec(execID+"-"+randomToken(6), dir), &out)
+	done, err := s.deployer.Nodes.Exec(ctx, cfg.DevNodeID, deploy.AppStopExec(execID+"-"+randomToken(6), dir), &out)
 	switch {
 	case err != nil:
 		_ = s.store.AddProjectEvent(ctx, p.ID, "warn", "deploy.dev_park_failed", why+", but the dev app could not be stopped: "+err.Error())

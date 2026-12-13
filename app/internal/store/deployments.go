@@ -144,7 +144,11 @@ type DeployConfig struct {
 	DevWanted  bool // a dev deploy waits for the running deployment
 	// DevParked: dev runs the same commit as prod, so its app is stopped
 	// and its tunnel routes are left out (issue #162).
-	DevParked  bool
+	DevParked bool
+	// ProdOff and DevOff: an administrator turned the app off (issue #194);
+	// see Off and Stopped.
+	ProdOff    bool
+	DevOff     bool
 	DevReview  bool // ... and needs the security review
 	DevAgent   bool // ... and an agent or MCP client asked for it: reviewed even with SkipReview
 	ProdWanted bool // a pulled prod commit waits for the running deployment (issue #141)
@@ -241,13 +245,13 @@ func (s *Store) GetDeployConfig(ctx context.Context, projectID int64) (DeployCon
 			ssh_private_key != '', host_key, api_token != '', region, size, image, server_id, deploy_dir,
 			deploy_command, health_url, static_port, app_port, block_on, skip_review, updated_at,
 			COALESCE(prod_node_id, 0), COALESCE(dev_node_id, 0), dev_wanted, dev_review, dev_agent, dev_health_url, dev_port,
-			db_enabled, db_major, prod_wanted, extra_ports_prod, extra_ports_dev, dev_parked, test_containers
+			db_enabled, db_major, prod_wanted, extra_ports_prod, extra_ports_dev, dev_parked, test_containers, prod_off, dev_off
 		FROM project_deployments WHERE project_id = ?`, projectID).
 		Scan(&c.Enabled, &c.ProdBranch, &c.Kind, &c.Target, &c.Host, &c.Port, &c.User, &c.SSHPublicKey,
 			&c.KeySet, &c.HostKey, &c.TokenSet, &c.Region, &c.Size, &c.Image, &c.ServerID, &c.DeployDir,
 			&c.DeployCommand, &c.HealthURL, &c.StaticPort, &c.AppPort, &c.BlockOn, &c.SkipReview, &c.UpdatedAt,
 			&c.ProdNodeID, &c.DevNodeID, &c.DevWanted, &c.DevReview, &c.DevAgent, &c.DevHealthURL, &c.DevPort,
-			&c.Database, &c.DBMajor, &c.ProdWanted, &extraProd, &extraDev, &c.DevParked, &c.TestContainers)
+			&c.Database, &c.DBMajor, &c.ProdWanted, &extraProd, &extraDev, &c.DevParked, &c.TestContainers, &c.ProdOff, &c.DevOff)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, nil
 	}
@@ -449,6 +453,9 @@ type Deployment struct {
 	// project's ("" = the project's own).
 	TrialTemplate  string
 	TrialHealthURL string
+	// TurnOn lets CreateDeployment turn an environment that is off on again
+	// (issue #194): only for a redeploy a person asked for. Not stored.
+	TurnOn bool
 }
 
 // Active reports whether the deployment has not ended.
@@ -495,6 +502,9 @@ const deploymentCols = `id, project_id, commit_sha, branch, trigger, status, tar
 	review_summary, review_findings, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens,
 	log, error, actor, created_at, started_at, finished_at, env, COALESCE(node_id, 0), trial_template, trial_health_url`
 
+// deploymentColsNoLog leaves the log (up to deploy.MaxLog each) out, for lists.
+var deploymentColsNoLog = strings.Replace(deploymentCols, "log, error", "'', error", 1)
+
 func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 	var d Deployment
 	var findings string
@@ -511,7 +521,8 @@ func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 }
 
 // CreateDeployment queues a deployment of commit and returns its ID. A
-// project with an active deployment gets ErrConflict: one at a time.
+// project with an active deployment gets ErrConflict: one at a time. An
+// environment that is turned off gets ErrEnvOff unless d.TurnOn is set.
 func (s *Store) CreateDeployment(ctx context.Context, d Deployment) (int64, error) {
 	var id int64
 	actor := d.Actor
@@ -521,17 +532,19 @@ func (s *Store) CreateDeployment(ctx context.Context, d Deployment) (int64, erro
 		}
 	}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		var n int
-		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM deployments WHERE project_id = ? AND status IN (?, ?, ?, ?)`,
-			d.ProjectID, DeployQueued, DeployReviewing, DeployDeploying, DeployVerifying).Scan(&n); err != nil {
+		active, err := deploymentActive(ctx, tx, d.ProjectID)
+		if err != nil {
 			return err
 		}
-		if n > 0 {
+		if active {
 			return ErrConflict
 		}
 		env := d.Env
 		if env == "" {
 			env = EnvProd
+		}
+		if err := s.admitDeployment(ctx, tx, d.ProjectID, env, d.TurnOn); err != nil {
+			return err
 		}
 		res, err := tx.ExecContext(ctx, `INSERT INTO deployments (project_id, commit_sha, branch, trigger, status, target, host, actor, created_at, env, node_id, trial_template, trial_health_url)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -571,9 +584,7 @@ func (s *Store) GetDeployment(ctx context.Context, id int64) (Deployment, error)
 // ListDeployments returns a project's latest deployments, newest first,
 // without their logs.
 func (s *Store) ListDeployments(ctx context.Context, projectID int64, limit int) ([]Deployment, error) {
-	// The log (up to MaxLog each) is left out of lists.
-	cols := strings.Replace(deploymentCols, "log, error", "'', error", 1)
-	rows, err := s.db.R.QueryContext(ctx, `SELECT `+cols+` FROM deployments WHERE project_id = ? ORDER BY id DESC LIMIT ?`,
+	rows, err := s.db.R.QueryContext(ctx, `SELECT `+deploymentColsNoLog+` FROM deployments WHERE project_id = ? ORDER BY id DESC LIMIT ?`,
 		projectID, limit)
 	if err != nil {
 		return nil, err

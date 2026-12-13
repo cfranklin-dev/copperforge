@@ -29,8 +29,8 @@
 
   {{if $d.Awaiting}}
   <div class="card">
-    <h2>Waiting for you</h2>
-    <ul>{{range $d.Awaiting}}<li><a href="/runs/{{.ID}}">Run #{{.ID}}</a> of {{.WorkflowName}} <span class="muted small">({{.ProjectName}}, {{template "time" .CreatedAt}})</span></li>{{end}}</ul>
+    <div class="card-head"><h2>Waiting for you</h2><a class="small push" href="/approvals">{{if $d.MoreWaiting}}{{$d.MoreWaiting}} more{{else}}Approvals needed{{end}}</a></div>
+    <ul>{{range $d.Awaiting}}<li><a href="{{.URL}}">{{.What}}</a>{{with .Title}} {{truncate 80 .}}{{end}} <span class="muted small">({{with .ProjectName}}{{.}}, {{end}}{{template "time" .Since}})</span></li>{{end}}</ul>
   </div>
   {{end}}
 

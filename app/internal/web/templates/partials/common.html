@@ -105,3 +105,15 @@
 <div><p class="small"><strong>{{.Name}}</strong> {{if .Side.Deleted}}<span class="badge s-failed">deleted</span>{{else}}{{template "diff-stat" .Side}}{{end}}</p>
   {{template "diff-body" .Side}}</div>
 {{end}}
+
+{{/* Turn off / Turn on for a deployed environment (issue #194). Data: dict ID and
+     Name (project), Env, Stopped, Disabled, Back ("projects" or ""), CSRF. */}}
+{{define "app-power"}}
+<form method="post" action="/projects/{{.ID}}/deploy/{{.Env}}/{{if .Stopped}}on{{else}}off{{end}}"
+  hx-confirm="{{if .Stopped}}Start the {{.Env}} app of {{.Name}} again, as it was last deployed?{{else}}Stop the {{.Env}} app of {{.Name}}? Its addresses stop working and it stays off, also after merges, until you turn it on or redeploy it. Data is kept.{{end}}">
+  <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+  <input type="hidden" name="confirm" value="yes">
+  {{with .Back}}<input type="hidden" name="back" value="{{.}}">{{end}}
+  <button type="submit" class="{{if .Stopped}}secondary{{else}}danger{{end}} small" {{if .Disabled}}disabled{{end}}>Turn {{.Env}} {{if .Stopped}}on{{else}}off{{end}}</button>
+</form>
+{{end}}

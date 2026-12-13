@@ -17,25 +17,6 @@ import (
 	"copperforge/internal/store"
 )
 
-func (s *Server) handleProjects(w http.ResponseWriter, r *http.Request) {
-	projects, err := s.store.ListProjects(r.Context())
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	f, err := s.store.Forgejo(r.Context())
-	if err != nil {
-		s.serverError(w, r, err)
-		return
-	}
-	s.page(w, r, http.StatusOK, "projects", "projects", "Projects", projectsData{Projects: projects, Forgejo: f.Enabled()})
-}
-
-type projectsData struct {
-	Projects []store.Project
-	Forgejo  bool // the global Forgejo integration is configured (issue #27)
-}
-
 // projectFormExtra carries non-field state into the project form.
 type projectFormExtra struct {
 	ID       int64

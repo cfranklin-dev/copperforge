@@ -38,11 +38,13 @@
       <tr><td>prod{{with $t.ProdNode}} <code>{{.}}</code>{{end}}</td>
         <td>{{template "deploy-tunnels" (dict "Hosts" $t.ProdTunnels "Node" $c.ProdNodeID)}}</td>
         <td>{{with $t.Deployed}}<code title="{{.Commit}}">{{.Short}}</code> by <a href="/deployments/{{.ID}}">deployment #{{.ID}}</a> {{template "time" .FinishedAt}}{{else}}<span class="muted">nothing deployed yet</span>{{end}}</td>
-        <td class="num small">{{if $t.ProdBehind}}behind {{$st.Prod}}{{end}}</td></tr>
+        <td class="num small"><div class="env-line">{{if $c.ProdOff}}<span>turned off</span>{{else if $t.ProdBehind}}<span>behind {{$st.Prod}}</span>{{end}}
+          {{if $t.ProdPower}}{{template "app-power" (dict "ID" $p.ID "Name" $p.Name "Env" "prod" "Stopped" ($c.Stopped "prod") "Disabled" (or $t.Active $t.Locked) "Back" "" "CSRF" $.CSRF)}}{{end}}</div></td></tr>
       {{if $c.DevNodeID}}<tr><td>dev <code>{{$t.DevNode}}</code></td>
         <td>{{template "deploy-tunnels" (dict "Hosts" $t.DevTunnels "Node" $c.DevNodeID)}}</td>
         <td>{{with $t.DevDeployed}}<code title="{{.Commit}}">{{.Short}}</code> by <a href="/deployments/{{.ID}}">deployment #{{.ID}}</a> {{template "time" .FinishedAt}}{{else}}<span class="muted">nothing deployed yet</span>{{end}}</td>
-        <td class="num small">{{if $c.DevParked}}<span title="Prod runs the same commit, so the dev app is stopped and its tunnel routes are left out until the next dev deployment (issue #162)">stopped: same commit as prod</span>{{else if $t.DevBehind}}behind {{$st.Dev}}{{end}}</td></tr>{{end}}
+        <td class="num small"><div class="env-line">{{if $c.DevOff}}<span>turned off</span>{{else if $c.DevParked}}<span title="Prod runs the same commit, so the dev app is stopped and its tunnel routes are left out until the next dev deployment (issue #162)">stopped: same commit as prod</span>{{else if $t.DevBehind}}<span>behind {{$st.Dev}}</span>{{end}}
+          {{if $t.DevPower}}{{template "app-power" (dict "ID" $p.ID "Name" $p.Name "Env" "dev" "Stopped" ($c.Stopped "dev") "Disabled" (or $t.Active $t.Locked) "Back" "" "CSRF" $.CSRF)}}{{end}}</div></td></tr>{{end}}
     </tbody>
   </table></div>
 </section>

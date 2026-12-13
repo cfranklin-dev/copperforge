@@ -198,6 +198,9 @@ func (s *Server) reconcileDev(ctx context.Context, p store.Project, cfg store.De
 	if !s.deploymentsOn(ctx, cfg) {
 		return name, "deployments are turned off (Settings, or the project's Deploy tab)"
 	}
+	if cfg.DevOff {
+		return name, "the dev app is turned off (turn it on from the project's Deploy tab)"
+	}
 	return name, ""
 }
 

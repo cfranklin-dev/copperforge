@@ -24,7 +24,8 @@ type AppURL struct {
 type EnvURLs struct {
 	Env     string // EnvProd or EnvDev
 	URLs    []AppURL
-	Stopped bool // dev parked while it matches prod (issue #162)
+	Stopped bool // turned off, or dev parked while it matches prod (issue #162)
+	Off     bool // an administrator turned it off (issue #194)
 }
 
 // ProjectAddresses returns the addresses of the project's prod and dev
@@ -42,7 +43,7 @@ func (s *Store) ProjectAddresses(ctx context.Context, projectID int64) []EnvURLs
 		if nodeID == 0 {
 			continue
 		}
-		e := EnvURLs{Env: env, Stopped: env == EnvDev && cfg.DevParked}
+		e := EnvURLs{Env: env, Stopped: cfg.Stopped(env), Off: cfg.Off(env)}
 		tunnelOnly := false
 		for _, r := range routes {
 			if r.Env != env || r.NodeID != nodeID || !r.App() {
