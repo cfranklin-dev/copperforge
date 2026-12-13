@@ -228,7 +228,6 @@ type conflictView struct {
 	Report gitrepo.ConflictReport
 	State  string // "conflict", "merged", "clean", "busy", "missing" or "error"
 	Error  string
-	Remote bool
 }
 
 // mergeConflictStep returns the run's merge step that failed on a conflict.
@@ -263,9 +262,6 @@ func (s *Server) handleRunConflict(w http.ResponseWriter, r *http.Request) {
 	v := conflictView{Run: run, Branch: gitrepo.RunBranch(run.ID)}
 	if st, ok := mergeConflictStep(steps); ok {
 		v.Reason = st.Error
-	}
-	if p, err := s.store.GetProject(r.Context(), run.ProjectID); err == nil {
-		v.Remote = p.RepoURL != ""
 	}
 	v.Report, err = s.repos.Conflicts(r.Context(), run.ProjectID, v.Branch)
 	switch {

@@ -12,7 +12,7 @@
   {{if $l.Busy}}<p class="muted">The repository is busy with another operation. Reload in a moment.</p>
   {{else if not $l.Exists}}<p class="muted">No local copy of the repository yet (created by the first run or on the <a href="/projects/{{$p.ID}}/git">Git configuration</a> tab).</p>
   {{else}}
-  {{if and $l.Remote (not $p.AutoSync)}}<p class="small muted">New runs start from the remote's <code>{{$l.Target}}</code>: merges reach them after you push.</p>{{end}}
+  {{if and $l.Remote (not $p.AutoSync)}}<p class="small muted">New runs start from Copperforge's <code>{{$l.Target}}</code>, merges included, unless the remote's is newer. Nothing is pushed until you push.</p>{{end}}
   {{if $b.Rows}}
   <div class="table-wrap">
   <table class="compact">

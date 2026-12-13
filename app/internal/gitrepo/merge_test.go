@@ -171,15 +171,22 @@ func TestMergeRemoteProjectAndPushDefault(t *testing.T) {
 	if err != nil || !res.FastForward {
 		t.Fatalf("merge: %+v %v", res, err)
 	}
-	// Merging never pushes, and later runs still start from the remote.
+	// Merging never pushes, but later runs start from the merged local main
+	// at once (issue #191): their tools read it and their branches build on it.
 	if commitOf(t, remote, "refs/heads/main").Hash != origMain.Hash {
 		t.Fatal("merge pushed")
 	}
 	if bl, _ := m.Branches(p); len(bl.Unmerged) != 0 || bl.Unpushed != 1 {
 		t.Fatalf("after merge: %+v", bl)
 	}
-	if st, _ := m.Status(p); st.BaseCommit != origMain.Hash.String() {
-		t.Fatal("run base moved off the remote's main")
+	if st, _ := m.Status(p); st.BaseCommit != res.Commit || st.BaseRef != "main" {
+		t.Fatalf("run base %s %s, want the merged local main %s", st.BaseRef, st.BaseCommit, res.Commit)
+	}
+	if rs, err := m.Resolve(ctx, p, "agentflow/run-8", ""); err != nil || rs.Commit != res.Commit {
+		t.Fatalf("tools of a new run read %+v %v, want %s", rs, err, res.Commit)
+	}
+	if a, err := m.Archive(ctx, p, "", "shop"); err != nil || a.Commit != res.Commit || a.Ref != "main" {
+		t.Fatalf("download of the base: %s %s %v", a.Ref, a.Commit, err)
 	}
 
 	// Pushing needs permission.
@@ -321,5 +328,82 @@ func TestTargetTipMergesDivergedOrigin(t *testing.T) {
 	}
 	if ref, _ := repo.Reference("refs/heads/main", true); ref.Hash() != tip {
 		t.Fatal("main not moved to the origin merge")
+	}
+}
+
+// TestRunBaseWithRemote checks issue #191: for a project with a remote, a new
+// run starts from the local default branch when it holds merges the remote
+// lacks (ahead or diverged), and from origin/<default> when the local branch
+// is missing, behind, equal or unrelated. Without a fetched remote branch
+// there is no base, whatever the local branch holds.
+func TestRunBaseWithRemote(t *testing.T) {
+	ctx := context.Background()
+	remote := newRemote(t, true)
+	m := New(t.TempDir(), "", "")
+	p := Project{ID: 4, Name: "Shop", DefaultBranch: "main", Remote: Remote{URL: remote}}
+	if _, err := m.Save(ctx, p, runCommit(1)); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := git.PlainOpen(m.Path(p.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := commitOf(t, m.Path(p.ID), "refs/remotes/origin/main")
+	commit := func(parents []plumbing.Hash, name string) plumbing.Hash {
+		t.Helper()
+		blob, _ := writeBlob(repo, []byte(name))
+		tree, err := writeTree(repo, []object.TreeEntry{{Name: name, Mode: filemode.Regular, Hash: blob}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		h, err := m.writeCommit(repo, tree, parents, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	setRef := func(name string, h plumbing.Hash) {
+		t.Helper()
+		if err := repo.Storer.SetReference(plumbing.NewHashReference(plumbing.ReferenceName(name), h)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ahead := commit([]plumbing.Hash{origin.Hash}, "merged.txt")
+	upstream := commit([]plumbing.Hash{origin.Hash}, "upstream.txt")
+	stray := commit(nil, "stray.txt")
+
+	for _, c := range []struct {
+		name          string
+		local, origin plumbing.Hash
+		want          plumbing.Hash
+		wantRef       string
+	}{
+		{"no local branch", plumbing.ZeroHash, origin.Hash, origin.Hash, "origin/main"},
+		{"equal", origin.Hash, origin.Hash, origin.Hash, "origin/main"},
+		{"local ahead (unpushed merges)", ahead, origin.Hash, ahead, "main"},
+		{"local behind", origin.Hash, upstream, upstream, "origin/main"},
+		{"diverged", ahead, upstream, ahead, "main"},
+		{"unrelated local history", stray, origin.Hash, origin.Hash, "origin/main"},
+	} {
+		if c.local.IsZero() {
+			_ = repo.Storer.RemoveReference("refs/heads/main")
+		} else {
+			setRef("refs/heads/main", c.local)
+		}
+		setRef("refs/remotes/origin/main", c.origin)
+		name, h, err := remoteBase(repo, p)
+		if err != nil || h != c.want || name.Short() != c.wantRef {
+			t.Errorf("%s: base %s %s %v, want %s %s", c.name, name.Short(), h, err, c.wantRef, c.want)
+		}
+		if st, err := m.Status(p); err != nil || st.BaseCommit != c.want.String() {
+			t.Errorf("%s: status base %s %v", c.name, st.BaseCommit, err)
+		}
+	}
+
+	// Never fetched: the local branch alone is no base.
+	setRef("refs/heads/main", ahead)
+	_ = repo.Storer.RemoveReference("refs/remotes/origin/main")
+	if _, h, err := remoteBase(repo, p); err != nil || !h.IsZero() {
+		t.Fatalf("without origin/main: %s %v", h, err)
 	}
 }

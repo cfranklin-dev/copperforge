@@ -381,7 +381,7 @@ func (s *Server) handleRepoCheck(w http.ResponseWriter, r *http.Request) {
 		case p.RepoURL == "":
 			return "Local repository is ready.", "", nil
 		case st.BaseCommit != "":
-			return fmt.Sprintf("Fetched %s at %s.", st.BaseRef, shortSHA(st.BaseCommit)), "", nil
+			return fmt.Sprintf("Fetched. New runs start from %s at %s.", st.BaseRef, shortSHA(st.BaseCommit)), "", nil
 		default:
 			return "Connected; the remote is empty, so the first run branch will start it.", "", nil
 		}

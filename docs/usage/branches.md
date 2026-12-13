@@ -9,8 +9,8 @@ Every project has its own git repository inside Copperforge. When a run ends, it
 | Repository URL | What happens |
 |---|---|
 | none | Copperforge creates a **local repository** whose default branch holds a README commit. Run branches start from it. |
-| set, pushing off | Copperforge fetches the remote's default branch and starts each run branch from it. Branches stay inside Copperforge. |
-| set, pushing allowed | As above. Branches still stay inside Copperforge until you push one: a finished, saved run shows **Push to remote…**, which asks for confirmation (naming the branch, commit and remote) before anything leaves Copperforge. The pushed branch is then ready to review or merge like any other branch. |
+| set, pushing off | Copperforge fetches the remote's default branch and starts each run branch from its own copy of the default branch, so merges that are not pushed yet are included. When the remote's default branch is newer (or the local one is missing or shares no history with it), the run starts from the remote's instead. Branches stay inside Copperforge. |
+| set, pushing allowed | As above. Branches still stay inside Copperforge until you push one: a finished, saved run shows **Push to remote…**, which asks for confirmation (naming the branch, commit and remote) before anything leaves Copperforge. The pushed branch is then ready to review or merge like any other branch; it also carries any merges into the default branch that are not pushed yet. |
 
 ### Pushing needs a person, unless you turn on automatic sync
 
@@ -43,7 +43,7 @@ A workflow can merge its own branch with a [merge step](workflows.md#merge-steps
 
 When a merge is refused because both sides changed the same files, **Resolve…** (next to **Merge** on the **Branches** tab, or **Show the conflict and resolve…** on a run whose merge step failed) hands the conflict to Copperforge's built-in merge resolver:
 
-- Opening a run whose merge step hit a conflict shows a popup with the reason, what the default branch did since the branch started, and each side's diff of every conflicting file. For a project with a remote it also explains the usual cause: runs start from the remote's default branch, so merges that are not pushed yet are missing from new runs, and two runs in a row that touch the same files conflict. Pushing the default branch after merging avoids it.
+- Opening a run whose merge step hit a conflict shows a popup with the reason, what the default branch did since the branch started, and each side's diff of every conflicting file.
 - **Resolve** prepares a merge of the branch into Copperforge's copy of the default branch, with the branch's other changes applied and each conflicting file merged line by line: parts only one side changed are merged, and only the parts both sides changed are left between git-style conflict markers (`<<<<<<<`, `|||||||`, `=======`, `>>>>>>>`; a file deleted on one side keeps both whole versions). If no markers remain, because the two sides changed different lines, that merge is merged straight away (as a fast-forward, logged as `git.resolved`) and no run is needed; review the files afterwards. Otherwise it starts a run of the project's **Resolve merge conflict** workflow (an internal workflow, created the first time) from that merge, with trigger `resolve`: the built-in merge resolver (Claude Opus 5.5, repository access *write*) combines both sides and removes the markers, a **Commit** step with an approval gate shows you the diff, and a **Merge** step merges the result, which is a fast-forward. The original branch then counts as merged.
 - Nothing is pushed. Any merge (button or merge step) is refused while a file it would bring in still contains conflict markers, so a half-finished resolution cannot land. Binary files cannot be resolved this way.
 
@@ -86,7 +86,7 @@ Click **Check connection** (or **Prepare repository** for a local one) on the pr
 
 ## Download as zip
 
-The **Download** button at the top of every project tab saves the project's files as a zip, so you can grab the latest result without opening your git server or cloning anything. It serves the branch of the **latest successful run that was saved**, or the default branch when no run has been saved yet. The *Git repository* panel on the Git configuration tab offers both explicitly: **Latest run #N** and the default branch (`main`, or `origin/main` for a remote) with its commit.
+The **Download** button at the top of every project tab saves the project's files as a zip, so you can grab the latest result without opening your git server or cloning anything. It serves the branch of the **latest successful run that was saved**, or the default branch when no run has been saved yet. The *Git repository* panel on the Git configuration tab offers both explicitly: **Latest run #N** and the branch new runs start from (`main`, or `origin/main` when a remote's default branch is newer than Copperforge's) with its commit.
 
 - The zip is named `<project>-<branch>-<commit>.zip` and holds one top folder with the files at that commit; executable bits and symlinks are kept, submodules are left out.
 - Downloads never contact the remote: a remote's default branch is as of the last fetch (a run, an import or **Check connection** fetches it). Before the first fetch, or for a local repository that was never prepared, the page says there is nothing to download yet.

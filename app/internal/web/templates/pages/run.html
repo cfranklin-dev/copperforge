@@ -29,8 +29,7 @@
 <h2 id="merge-conflict-title">Merge conflict: <code>{{$v.Branch}}</code></h2>
 {{with $v.Reason}}<div class="alert error small">{{.}}</div>{{end}}
 {{if eq $v.State "conflict"}}
-<p class="small"><code>{{$rep.Target}}</code> and <code>{{$v.Branch}}</code> both changed {{len $rep.Files}} file(s) since <code>{{short $rep.Base}}</code>; nothing was merged.
-  {{if $v.Remote}}Pushing <code>{{$rep.Target}}</code> after each merge avoids repeats.{{end}}</p>
+<p class="small"><code>{{$rep.Target}}</code> and <code>{{$v.Branch}}</code> both changed {{len $rep.Files}} file(s) since <code>{{short $rep.Base}}</code>; nothing was merged.</p>
 {{with $rep.TargetLog}}<p class="small"><strong>{{$rep.Target}} since the split:</strong></p>
 <ul class="small">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
 {{range $rep.Files}}

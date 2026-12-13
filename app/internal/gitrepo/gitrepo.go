@@ -282,25 +282,20 @@ func fetch(ctx context.Context, repo *git.Repository, p Project, a *authState) (
 // committed; saving again after fixing the URL or credentials works.
 var ErrNeverFetched = errors.New("the remote could not be fetched, so the run was not saved")
 
-// base returns the commit a new run branch starts from: the remote's default
-// branch when there is a remote (never a local branch, which could hold
-// unrelated history), else the local default branch. A local-only repository
-// gets an initial README commit on first use. With a remote that has no such
-// branch, base returns the zero hash (an orphan branch).
+// base returns the commit a new run branch starts from. For a project with a
+// remote that is remoteBase; without one it is the local default branch, and
+// a local-only repository gets an initial README commit on first use.
 func (m *Manager) base(repo *git.Repository, p Project) (plumbing.ReferenceName, plumbing.Hash, error) {
-	name := plumbing.NewBranchReferenceName(p.DefaultBranch)
 	if p.Remote.URL != "" {
-		name = plumbing.NewRemoteReferenceName(remoteName, p.DefaultBranch)
+		return remoteBase(repo, p)
 	}
+	name := plumbing.NewBranchReferenceName(p.DefaultBranch)
 	ref, err := repo.Reference(name, true)
 	if err == nil {
 		return name, ref.Hash(), nil
 	}
 	if !errors.Is(err, plumbing.ErrReferenceNotFound) {
 		return "", plumbing.ZeroHash, err
-	}
-	if p.Remote.URL != "" {
-		return "", plumbing.ZeroHash, nil
 	}
 	readme := fmt.Sprintf("# %s\n\nThis repository was created by Copperforge because the project has no remote.\n"+
 		"Each workflow run is saved on its own branch named `agentflow/run-<id>`, with the\n"+
@@ -321,6 +316,43 @@ func (m *Manager) base(repo *git.Repository, p Project) (plumbing.ReferenceName,
 		return "", plumbing.ZeroHash, err
 	}
 	return name, h, nil
+}
+
+// remoteBase returns the commit a new run branch of a project with a remote
+// starts from: Copperforge's local default branch when it holds merges the
+// remote lacks (ahead of origin/<default>, or both moved), so runs see what
+// was merged before it is pushed (issue #191); otherwise origin/<default> as
+// last fetched (the local branch is missing, behind or equal, or shares no
+// history with the remote, being left from an earlier URL). Without a fetched
+// remote branch it returns the zero hash, never the local branch alone: a
+// remote that was never fetched must not get a branch with unrelated history.
+// It only reads refs.
+func remoteBase(repo *git.Repository, p Project) (plumbing.ReferenceName, plumbing.Hash, error) {
+	origin := plumbing.NewRemoteReferenceName(remoteName, p.DefaultBranch)
+	oref, err := repo.Reference(origin, true)
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return "", plumbing.ZeroHash, nil
+	}
+	if err != nil {
+		return "", plumbing.ZeroHash, err
+	}
+	local := plumbing.NewBranchReferenceName(p.DefaultBranch)
+	lref, err := repo.Reference(local, true)
+	if errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return origin, oref.Hash(), nil
+	}
+	if err != nil {
+		return "", plumbing.ZeroHash, err
+	}
+	behind, err := isAncestor(repo, lref.Hash(), oref.Hash())
+	if err != nil || behind {
+		return origin, oref.Hash(), err
+	}
+	related, err := haveCommonHistory(repo, lref.Hash(), oref.Hash())
+	if err != nil || !related {
+		return origin, oref.Hash(), err
+	}
+	return local, lref.Hash(), nil
 }
 
 // Save commits c to its branch (creating it from the project's base if it
@@ -497,15 +529,14 @@ func (m *Manager) Status(p Project) (Status, error) {
 		return st, err
 	}
 	st.Exists = true
-	names := []plumbing.ReferenceName{plumbing.NewBranchReferenceName(p.DefaultBranch)}
 	if p.Remote.URL != "" {
-		names = []plumbing.ReferenceName{plumbing.NewRemoteReferenceName(remoteName, p.DefaultBranch)}
-	}
-	for _, n := range names {
-		if ref, err := repo.Reference(n, true); err == nil {
-			st.BaseRef, st.BaseCommit = n.Short(), ref.Hash().String()
-			break
+		if n, h, err := remoteBase(repo, p); err != nil {
+			return st, err
+		} else if !h.IsZero() {
+			st.BaseRef, st.BaseCommit = n.Short(), h.String()
 		}
+	} else if ref, err := repo.Reference(plumbing.NewBranchReferenceName(p.DefaultBranch), true); err == nil {
+		st.BaseRef, st.BaseCommit = p.DefaultBranch, ref.Hash().String()
 	}
 	refs, err := repo.References()
 	if err != nil {

@@ -21,9 +21,10 @@ import (
 // into the project's local default branch, refs/heads/<default>. For a
 // project without a remote that branch is also where run branches start, so
 // a merge is visible to the next run at once. For a project with a remote,
-// run branches start from origin/<default>, so a merge only reaches later
-// runs once a person pushes the default branch (PushDefault); nothing here
-// ever pushes.
+// run branches start from the local default branch while it is ahead of or
+// diverged from origin/<default> (remoteBase, issue #191), so a merge
+// reaches later runs at once too; nothing here ever pushes (PushDefault
+// does, when a person asks).
 //
 // go-git only fast-forwards, so a real merge is done on trees: a path changed
 // on one side only takes that side's version, and a path changed on both

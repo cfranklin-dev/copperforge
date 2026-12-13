@@ -40,8 +40,8 @@ type Archive struct {
 }
 
 // Archive zips the files at the tip of branch, or at the project's base (the
-// remote's default branch as of the last fetch, else the local default
-// branch) when branch is "". It never touches the network and never creates
+// commit new run branches start from, see remoteBase; the local default
+// branch without a remote) when branch is "". It never touches the network and never creates
 // the repository. Every path in the zip sits below prefix + "/".
 func (m *Manager) Archive(ctx context.Context, p Project, branch, prefix string) (Archive, error) {
 	unlock, ok := m.tryLock(p.ID)
@@ -57,6 +57,7 @@ func (m *Manager) Archive(ctx context.Context, p Project, branch, prefix string)
 		return Archive{}, err
 	}
 	var name plumbing.ReferenceName
+	var hash plumbing.Hash
 	switch {
 	case branch != "":
 		if err := validBranch(branch); err != nil {
@@ -64,18 +65,26 @@ func (m *Manager) Archive(ctx context.Context, p Project, branch, prefix string)
 		}
 		name = plumbing.NewBranchReferenceName(branch)
 	case p.Remote.URL != "":
-		name = plumbing.NewRemoteReferenceName(remoteName, p.DefaultBranch)
+		if name, hash, err = remoteBase(repo, p); err != nil {
+			return Archive{}, err
+		}
+		if hash.IsZero() {
+			return Archive{}, ErrNothingToDownload
+		}
 	default:
 		name = plumbing.NewBranchReferenceName(p.DefaultBranch)
 	}
-	ref, err := repo.Reference(name, true)
-	if errors.Is(err, plumbing.ErrReferenceNotFound) {
-		return Archive{}, ErrNothingToDownload
+	if hash.IsZero() {
+		ref, err := repo.Reference(name, true)
+		if errors.Is(err, plumbing.ErrReferenceNotFound) {
+			return Archive{}, ErrNothingToDownload
+		}
+		if err != nil {
+			return Archive{}, err
+		}
+		hash = ref.Hash()
 	}
-	if err != nil {
-		return Archive{}, err
-	}
-	commit, err := repo.CommitObject(ref.Hash())
+	commit, err := repo.CommitObject(hash)
 	if err != nil {
 		return Archive{}, fmt.Errorf("read commit: %w", err)
 	}
