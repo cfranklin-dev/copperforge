@@ -507,6 +507,8 @@ form.row label.checkbox { font-size: inherit; }
 #toasts { position: fixed; right: 1rem; bottom: 1rem; display: flex; flex-direction: column; gap: .5rem; z-index: 10; max-width: calc(100% - 2rem); }
 .toast { background: var(--damn-bar); color: var(--damn-bar-text); padding: .65rem 1rem; border-radius: var(--damn-radius); border: 1px solid var(--damn-bar-line); border-left: 4px solid var(--damn-bar-accent); transition: opacity .3s; }
 dialog.modal { width: min(1100px, 94vw); max-height: 88vh; padding: var(--damn-space) 1.2rem; }
+/* A modal's close button: at the top, and kept in view while its content scrolls. */
+.modal-bar { position: sticky; top: 0; z-index: 1; display: flex; justify-content: flex-end; margin-bottom: .5rem; background: var(--damn-bg); }
 /* Confirmation popup (issue #171, js/confirm.js): attached to the pressed
    button; the script sets left, top and --tip (the pointer's position). */
 .confirm-pop {

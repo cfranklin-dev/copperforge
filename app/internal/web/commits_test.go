@@ -75,6 +75,10 @@ func TestCommitPopup(t *testing.T) {
 			t.Errorf("branches tab missing %q", want)
 		}
 	}
+	// The close button comes first, above the commit (issue #187).
+	if dlg := tab[strings.Index(tab, `<dialog id="commit-diff"`):]; strings.Index(dlg, "call #commit-diff.close()") > strings.Index(dlg, `id="commit-diff-body"`) {
+		t.Error("the commit popup's close button is not at the top")
+	}
 
 	rec := a.htmxGet(path)
 	body := rec.Body.String()

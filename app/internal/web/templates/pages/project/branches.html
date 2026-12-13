@@ -82,8 +82,8 @@
 {{/* Commit popup (issue #107): commit IDs above load the commit's diff
      here; without JavaScript they open it as a page. */}}
 <dialog id="commit-diff" class="modal" aria-labelledby="commit-diff-title">
+  <div class="modal-bar"><button type="button" class="secondary small" _="on click call #commit-diff.close()">Close</button></div>
   <div id="commit-diff-body"><p class="muted small">Loading the commit…</p></div>
-  <div class="actions"><button type="button" class="secondary small" _="on click call #commit-diff.close()">Close</button></div>
 </dialog>
 {{if and $l.Exists $l.Remote (not $l.Busy)}}
 <section class="card stack" id="branch-push">
