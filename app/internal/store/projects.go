@@ -57,22 +57,32 @@ type Project struct {
 	// branch (issues #105, #180); set with SetProjectDocsAuto.
 	DocsAuto bool
 
+	// NoMadeIn stops agents from adding the "Made in Copperforge" footer to
+	// the project's web app (issue #189); set with SetProjectMadeIn.
+	NoMadeIn bool
+
 	WorkflowCount int // populated by ListProjects
 }
 
 const projectCols = `p.id, p.name, p.repo_url, p.default_branch, p.description, p.context, p.created_at, p.updated_at,
 	p.git_push, p.git_username, p.git_token != '', p.ssh_public_key, p.ssh_host_key,
-	p.analysis_status, p.analysis_error, p.analyzed_at, p.cost_cap_usd, p.cost_cap_period, p.ticket_interpreter, p.auto_sync, p.agent_downloads, p.scope_check, p.docs_auto`
+	p.analysis_status, p.analysis_error, p.analyzed_at, p.cost_cap_usd, p.cost_cap_period, p.ticket_interpreter, p.auto_sync, p.agent_downloads, p.scope_check, p.docs_auto, p.made_in_off`
 
 func scanProject(sc interface{ Scan(...any) error }, extra ...any) (Project, error) {
 	var p Project
 	var analyzed sql.NullTime
 	dest := append([]any{&p.ID, &p.Name, &p.RepoURL, &p.DefaultBranch, &p.Description, &p.Context, &p.CreatedAt, &p.UpdatedAt,
 		&p.GitPush, &p.GitUsername, &p.GitTokenSet, &p.SSHPublicKey, &p.SSHHostKey,
-		&p.AnalysisStatus, &p.AnalysisError, &analyzed, &p.CostCapUSD, &p.CostCapPeriod, &p.TicketInterpreter, &p.AutoSync, &p.AgentDownloads, &p.ScopeCheck, &p.DocsAuto}, extra...)
+		&p.AnalysisStatus, &p.AnalysisError, &analyzed, &p.CostCapUSD, &p.CostCapPeriod, &p.TicketInterpreter, &p.AutoSync, &p.AgentDownloads, &p.ScopeCheck, &p.DocsAuto, &p.NoMadeIn}, extra...)
 	err := sc.Scan(dest...)
 	p.AnalyzedAt = nullTime(analyzed)
 	return p, err
+}
+
+// SetProjectMadeIn turns the "Made in Copperforge" footer instruction on or
+// off for a project (issue #189).
+func (s *Store) SetProjectMadeIn(ctx context.Context, id int64, on bool) error {
+	return s.setProjectColumns(ctx, id, `made_in_off = ?`, boolInt(!on))
 }
 
 // SetProjectDocsAuto turns documentation runs after merges on or off.
@@ -112,9 +122,9 @@ func (s *Store) GetProject(ctx context.Context, id int64) (Project, error) {
 func (s *Store) CreateProject(ctx context.Context, p Project) (int64, error) {
 	now := s.now()
 	res, err := s.db.W.ExecContext(ctx, `INSERT INTO projects
-		(name, repo_url, default_branch, description, context, git_push, git_username, agent_downloads, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		p.Name, p.RepoURL, p.DefaultBranch, p.Description, p.Context, boolInt(p.GitPush), p.GitUsername, boolInt(p.AgentDownloads), now, now)
+		(name, repo_url, default_branch, description, context, git_push, git_username, agent_downloads, made_in_off, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		p.Name, p.RepoURL, p.DefaultBranch, p.Description, p.Context, boolInt(p.GitPush), p.GitUsername, boolInt(p.AgentDownloads), boolInt(p.NoMadeIn), now, now)
 	if err != nil {
 		return 0, mapErr(err)
 	}

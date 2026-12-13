@@ -36,6 +36,10 @@ type Project struct {
 	// not; store.DeploymentNote). WithProjectContext adds it to system
 	// prompts (issue #126).
 	Deployment string
+	// MadeIn asks agents to keep a "Made in Copperforge" footer on the
+	// project's web app (issue #189; on unless the project opts out).
+	// WithProjectContext adds the instruction.
+	MadeIn bool
 }
 
 // Data is the template input for one step.

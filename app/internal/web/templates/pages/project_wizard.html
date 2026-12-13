@@ -103,6 +103,9 @@
     {{/* Issue #154: chosen here because the first build runs right after the project is created. */}}
     <label class="checkbox"><input type="checkbox" name="agent_downloads" {{if $f.Get "agent_downloads"}}checked{{end}}>
       <span>Let the app builder and the Coder download files from the internet <span class="hint">— any public https address; every download is logged</span></span></label>
+    {{/* Issue #189: chosen here because the first build writes the pages. */}}
+    <label class="checkbox"><input type="checkbox" name="made_in_off" {{if $f.Get "made_in_off"}}checked{{end}}>
+      <span>Leave out the "Made in Copperforge" footer <span class="hint">— otherwise the app's pages get a small footer line linking to Copperforge</span></span></label>
   </section>
   </div>
 

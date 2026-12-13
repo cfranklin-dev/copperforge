@@ -38,3 +38,27 @@ func TestProjectsCRUD(t *testing.T) {
 		t.Fatalf("double delete err = %v", err)
 	}
 }
+
+// TestProjectMadeIn: the footer is on by default, CreateProject takes the
+// opt-out and SetProjectMadeIn switches it (issue #189).
+func TestProjectMadeIn(t *testing.T) {
+	s := newTestStore(t)
+	ctx := context.Background()
+	on, _ := s.CreateProject(ctx, Project{Name: "On", DefaultBranch: "main"})
+	off, _ := s.CreateProject(ctx, Project{Name: "Off", DefaultBranch: "main", NoMadeIn: true})
+	if p, _ := s.GetProject(ctx, on); p.NoMadeIn {
+		t.Fatal("default is off")
+	}
+	if p, _ := s.GetProject(ctx, off); !p.NoMadeIn {
+		t.Fatal("CreateProject ignored the opt-out")
+	}
+	if err := s.SetProjectMadeIn(ctx, off, true); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.GetProject(ctx, off); p.NoMadeIn {
+		t.Fatal("SetProjectMadeIn(true) left it off")
+	}
+	if err := s.SetProjectMadeIn(ctx, 999, false); err == nil {
+		t.Fatal("unknown project accepted")
+	}
+}

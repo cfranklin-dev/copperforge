@@ -123,8 +123,30 @@ func TestProjectContextNotDuplicated(t *testing.T) {
 	h.start()
 	h.waitStatus(h.enqueue("x"), store.RunSucceeded)
 	c := h.fake.Calls()[0]
-	if c.System != prompt.WithBase("sys") || !strings.Contains(c.Prompt, "Go service") {
+	if c.System != prompt.WithBase("sys")+"\n\n"+prompt.MadeInNote || !strings.Contains(c.Prompt, "Go service") {
 		t.Fatalf("system = %q, prompt = %q", c.System, c.Prompt)
+	}
+}
+
+// TestMadeInFooter checks the "Made in Copperforge" instruction (issue
+// #189): on by default, gone once the project turns it off.
+func TestMadeInFooter(t *testing.T) {
+	h := newHarness(t, []store.Step{{Name: "Plan", PromptTemplate: "{{.Input}}"}})
+	h.start()
+	h.waitStatus(h.enqueue("x"), store.RunSucceeded)
+	if c := h.fake.Calls()[0]; !strings.HasSuffix(c.System, "</project_context>\n\n"+prompt.MadeInNote) {
+		t.Fatalf("default: %q", c.System)
+	}
+	wf, err := h.store.GetWorkflow(context.Background(), h.wfID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.store.SetProjectMadeIn(context.Background(), wf.ProjectID, false); err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(h.enqueue("y"), store.RunSucceeded)
+	if c := h.fake.Calls()[1]; strings.Contains(c.System, "made_in_footer") || !strings.HasSuffix(c.System, "</project_context>") {
+		t.Fatalf("off: %q", c.System)
 	}
 }
 

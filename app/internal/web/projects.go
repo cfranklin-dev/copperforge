@@ -48,6 +48,7 @@ func projectValues(p store.Project) url.Values {
 		"description": {p.Description}, "context": {p.Context},
 		"git_push": {checkbox(p.GitPush)}, "git_username": {p.GitUsername},
 		"agent_downloads": {checkbox(p.AgentDownloads)},
+		"made_in_off":     {checkbox(p.NoMadeIn)},
 	}
 }
 
@@ -140,7 +141,7 @@ func (s *Server) handleProjectSave(w http.ResponseWriter, r *http.Request) {
 	p, token := parseProject(f)
 	clearToken := f.checked("git_token_clear")
 	var id int64
-	extra, hadDownloads := projectFormExtra{}, false
+	extra, hadDownloads, hadMadeIn := projectFormExtra{}, false, true // a new project has the footer on (issue #189)
 	if r.PathValue("id") != "" {
 		var ok bool
 		if id, ok = pathID(r, "id"); !ok {
@@ -154,6 +155,7 @@ func (s *Server) handleProjectSave(w http.ResponseWriter, r *http.Request) {
 		}
 		extra = projectFormExtra{ID: id, TokenSet: old.GitTokenSet}
 		hadDownloads = old.AgentDownloads
+		hadMadeIn = !old.NoMadeIn
 		p.ID = id
 	}
 	f.Extra = extra
@@ -189,6 +191,17 @@ func (s *Server) handleProjectSave(w http.ResponseWriter, r *http.Request) {
 		s.seedProjectWorkflows(r.Context(), id)
 	}
 	_ = s.store.AddProjectEvent(r.Context(), id, "info", "project.saved", "Project \""+p.Name+"\" saved")
+	// Issue #189: an explicit opt-out, so a post without the box (import,
+	// chat, scripts) keeps the default: the footer on.
+	madeIn := !f.checked("made_in_off")
+	if madeIn != hadMadeIn {
+		if err := s.store.SetProjectMadeIn(r.Context(), id, madeIn); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+		state := map[bool]string{true: "on", false: "off"}[madeIn]
+		_ = s.store.AddProjectEvent(r.Context(), id, "info", "project.made_in", "\"Made in Copperforge\" footer turned "+state+" for \""+p.Name+"\"")
+	}
 	if p.AgentDownloads != hadDownloads {
 		state := map[bool]string{true: "on", false: "off"}[p.AgentDownloads]
 		_ = s.store.AddProjectEvent(r.Context(), id, "info", "project.downloads", "Agent downloads from the internet turned "+state+" for \""+p.Name+"\"")

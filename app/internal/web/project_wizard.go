@@ -621,7 +621,7 @@ func (s *Server) handleWizardBuild(w http.ResponseWriter, r *http.Request) {
 		pctx = string([]rune(pctx)[:analyze.MaxContext])
 	}
 	id, err := s.store.CreateProject(ctx, store.Project{Name: wf.Name, Description: wf.Description, DefaultBranch: "main", Context: pctx,
-		AgentDownloads: f.checked("agent_downloads")})
+		AgentDownloads: f.checked("agent_downloads"), NoMadeIn: f.checked("made_in_off")})
 	if errors.Is(err, store.ErrConflict) {
 		f.Errors["name"] = "A project with this name already exists."
 		s.renderWizard(w, r, http.StatusUnprocessableEntity, f, "")

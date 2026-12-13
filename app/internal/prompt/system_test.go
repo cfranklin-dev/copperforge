@@ -41,3 +41,20 @@ func TestWithDeployment(t *testing.T) {
 		t.Fatalf("no context: %q", got)
 	}
 }
+
+// TestWithMadeIn checks the footer instruction (issue #189): last, after
+// the context and deployment, alone when there is neither, absent when off.
+func TestWithMadeIn(t *testing.T) {
+	p := Project{Name: "Shop", Context: "Go service", Deployment: "Deployment type: static site.", MadeIn: true}
+	got := WithProjectContext("Be terse.", p, "Do X")
+	if !strings.HasSuffix(got, "</deployment>\n\n"+MadeInNote) || !strings.Contains(got, MadeInURL) {
+		t.Fatalf("got %q", got)
+	}
+	if got := WithProjectContext("Be terse.", Project{Name: "Shop", MadeIn: true}, "Do X"); got != "Be terse.\n\n"+MadeInNote {
+		t.Fatalf("alone: %q", got)
+	}
+	p.MadeIn = false
+	if got := WithProjectContext("Be terse.", p, "Do X"); strings.Contains(got, "made_in_footer") {
+		t.Fatalf("off: %q", got)
+	}
+}

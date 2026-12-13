@@ -404,7 +404,8 @@ func (e *Engine) runSteps(ctx context.Context, log *slog.Logger, run store.Run) 
 	data := prompt.Data{
 		Input: run.Input,
 		Project: prompt.Project{Name: project.Name, RepoURL: project.RepoURL, DefaultBranch: project.DefaultBranch,
-			Description: project.Description, Context: project.Context, Deployment: e.store.DeploymentNote(ctx, project.ID)},
+			Description: project.Description, Context: project.Context, Deployment: e.store.DeploymentNote(ctx, project.ID),
+			MadeIn: !project.NoMadeIn}, // issue #189
 		Steps: map[string]string{},
 		Vars:  run.Variables,
 	}

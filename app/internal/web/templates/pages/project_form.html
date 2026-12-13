@@ -46,6 +46,8 @@
   </details>
   <label class="checkbox"><input type="checkbox" name="agent_downloads" {{if eq ($f.Get "agent_downloads") "on"}}checked{{end}}>
     <span>Let the Coder and the app builder download files from the internet <span class="hint">— any public https address; files are staged like their other changes and every download is logged</span></span></label>
+  <label class="checkbox"><input type="checkbox" name="made_in_off" {{if eq ($f.Get "made_in_off") "on"}}checked{{end}}>
+    <span>Leave out the "Made in Copperforge" footer <span class="hint">— otherwise agents keep a small footer line linking to Copperforge on the web app's pages</span></span></label>
   <div>
     <label for="description">Description</label>
     <textarea id="description" name="description" maxlength="2000">{{$f.Get "description"}}</textarea>

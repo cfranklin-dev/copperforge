@@ -509,8 +509,10 @@ func (s *Server) chatSystemPrompt(ctx context.Context, c store.Chat, agent *stor
 	}
 	if project != nil {
 		// How the project deploys to nodes (issue #126); its context is
-		// already in the chat's own project section.
-		system = prompt.WithProjectContext(system, prompt.Project{Name: project.Name, Deployment: s.store.DeploymentNote(ctx, project.ID)}, "")
+		// already in the chat's own project section. Chats can write files,
+		// so they get the footer instruction too (issue #189).
+		system = prompt.WithProjectContext(system, prompt.Project{Name: project.Name, Deployment: s.store.DeploymentNote(ctx, project.ID),
+			MadeIn: !project.NoMadeIn}, "")
 	}
 	return system, nil
 }

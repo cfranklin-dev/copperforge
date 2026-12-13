@@ -150,7 +150,8 @@ func (s *Server) workflowEstimate(ctx context.Context, wf store.Workflow, input 
 	data := prompt.Data{
 		Input: input,
 		Project: prompt.Project{Name: project.Name, RepoURL: project.RepoURL, DefaultBranch: project.DefaultBranch,
-			Description: project.Description, Context: project.Context, Deployment: s.store.DeploymentNote(ctx, project.ID)},
+			Description: project.Description, Context: project.Context, Deployment: s.store.DeploymentNote(ctx, project.ID),
+			MadeIn: !project.NoMadeIn}, // issue #189
 		Steps: map[string]string{},
 		Vars:  resolved,
 	}

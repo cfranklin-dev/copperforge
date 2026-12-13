@@ -79,7 +79,7 @@ func TestProjectWizard(t *testing.T) {
 	}
 	// Issue #152: the fresh page asks js/wizard.js to refill it from the
 	// browser's saved entries and offers Clear; issue #153: the review box.
-	for _, want := range []string{"js/wizard.js", "data-wizard-restore", "data-wizard-clear", `name="skip_review"`} {
+	for _, want := range []string{"js/wizard.js", "data-wizard-restore", "data-wizard-clear", `name="skip_review"`, `name="made_in_off"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("wizard lacks %q", want)
 		}
@@ -593,7 +593,8 @@ func TestProjectWizardHostnames(t *testing.T) {
 }
 
 // TestProjectWizardSkipReview: ticking "Skip the security review" (issue
-// #153) saves the project's skip setting with the deployment settings.
+// #153) saves the project's skip setting with the deployment settings, and
+// "Leave out the footer" (issue #189) turns the footer off before the build.
 func TestProjectWizardSkipReview(t *testing.T) {
 	e := newTestEnv(t, withPassword, withAPIKey)
 	a := e.authed()
@@ -602,13 +603,16 @@ func TestProjectWizardSkipReview(t *testing.T) {
 		return llm.Result{Text: testPlan, StopReason: "end_turn"}, nil
 	}
 	plan := extractHidden(t, htmxPost(a, "/projects/new/plan", wizardValues(nil)).Body.String(), "plan")
-	rec := htmxPost(a, "/projects/new/build", wizardValues(url.Values{"plan": {plan}, "q1": {"Go"}, "skip_review": {"on"}, "confirm": {"yes"}}))
+	rec := htmxPost(a, "/projects/new/build", wizardValues(url.Values{"plan": {plan}, "q1": {"Go"}, "skip_review": {"on"}, "made_in_off": {"on"}, "confirm": {"yes"}}))
 	if rec.Code != http.StatusOK || rec.Header().Get("HX-Location") == "" {
 		t.Fatalf("build: %d %s", rec.Code, rec.Body)
 	}
 	ps, _ := e.store.ListProjects(ctx)
 	if len(ps) != 1 {
 		t.Fatalf("projects %+v", ps)
+	}
+	if !ps[0].NoMadeIn {
+		t.Error("the footer is still on")
 	}
 	if cfg, err := e.store.GetDeployConfig(ctx, ps[0].ID); err != nil || !cfg.SkipReview {
 		t.Fatalf("skip review not saved: %+v %v", cfg, err)
