@@ -80,8 +80,8 @@ func TestAdminUsers(t *testing.T) {
 			t.Errorf("GET %s as an administrator user: %d", path, rec.Code)
 		}
 	}
-	if rec := d.get("/portal"); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/tickets" {
-		t.Errorf("portal for an administrator user: %d %q", rec.Code, rec.Header().Get("Location"))
+	if rec := d.get("/portal"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `href="/settings"`) {
+		t.Errorf("portal for an administrator user: %d", rec.Code)
 	}
 	if rec := d.post("/projects", url.Values{"name": {"Dana's"}, "default_branch": {"main"}}); rec.Code != http.StatusSeeOther {
 		t.Fatalf("create project as an administrator user: %d %s", rec.Code, rec.Body)

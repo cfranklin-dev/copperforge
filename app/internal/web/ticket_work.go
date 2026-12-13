@@ -112,10 +112,7 @@ func (s *Server) handleTicketWork(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePortalTicketWork(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.portalUser(w, r)
-	if !ok {
-		return
-	}
+	sess := sessionFrom(r.Context())
 	t, ok := s.portalTicket(w, r, sess)
 	if !ok {
 		return

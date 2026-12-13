@@ -285,3 +285,9 @@ output: always escaped, never shown with the intent to the submitter. */}}
 <p class="small muted" id="ticket-questions">{{if eq $q.State "failed"}}The ticket interpreter failed for this ticket; its workflow started without questions (see the project log).{{else}}The ticket interpreter found nothing missing.{{end}}</p>
 {{end}}{{end}}
 {{end}}
+
+{{/* Nobody to submit a ticket for. Data: true for a portal user, false for an administrator (issue #195). */}}
+{{define "portal-no-projects"}}
+{{- if .}}<div class="alert warn">You do not have access to any project yet. Ask the administrator to add you to one.</div>
+{{- else}}<div class="alert warn">There are no projects yet. <a href="/projects/new">Create one</a> first.</div>{{end}}
+{{- end}}

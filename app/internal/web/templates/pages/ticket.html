@@ -4,6 +4,7 @@
 <div class="page-head">
   <h1>#{{$t.ID}} {{$t.Title}}</h1>
   <div class="actions">
+    {{if .Data.Mine}}<a class="button secondary" href="/portal/tickets/{{$t.ID}}">Open as submitter</a>{{end}}
     <a class="button secondary" href="/projects/{{$t.ProjectID}}/tickets">Project tickets</a>
     <form method="post" action="/tickets/{{$t.ID}}/delete" hx-confirm="Delete ticket #{{$t.ID}} and its comments?">
       <button class="danger" type="submit">Delete</button>

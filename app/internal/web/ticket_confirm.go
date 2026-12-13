@@ -40,10 +40,7 @@ func ticketCloseDue(t store.Ticket) *time.Time {
 }
 
 func (s *Server) handlePortalTicketConfirm(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.portalUser(w, r)
-	if !ok {
-		return
-	}
+	sess := sessionFrom(r.Context())
 	t, ok := s.portalTicket(w, r, sess)
 	if !ok {
 		return
@@ -57,7 +54,7 @@ func (s *Server) handlePortalTicketConfirm(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if f.Errors.any() {
-		d, err := s.ticketDetail(r, t, formData{})
+		d, err := s.ticketDetail(r, t, formData{}, false)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
@@ -66,7 +63,7 @@ func (s *Server) handlePortalTicketConfirm(w http.ResponseWriter, r *http.Reques
 		s.page(w, r, http.StatusUnprocessableEntity, "portal_ticket", "portal", "Ticket #"+itoa64(t.ID), d)
 		return
 	}
-	err := s.store.ConfirmTicket(r.Context(), store.TicketComment{TicketID: t.ID, UserID: sess.UserID, Author: sess.UserName, Body: body}, fixed)
+	err := s.store.ConfirmTicket(r.Context(), store.TicketComment{TicketID: t.ID, UserID: sess.UserID, Author: sess.name(), Body: body}, fixed)
 	switch {
 	case errors.Is(err, store.ErrConflict):
 		s.setFlash(w, r, "error", "This ticket is no longer waiting for your answer.")
@@ -77,16 +74,16 @@ func (s *Server) handlePortalTicketConfirm(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if body != "" {
-		_ = s.mirrorComment(r.Context(), t.ID, sess.UserName, body)
+		_ = s.mirrorComment(r.Context(), t.ID, sess.name(), body)
 	}
 	_ = s.syncTicketState(r.Context(), t.ID)
 	if fixed {
 		_ = s.store.AddProjectEvent(r.Context(), t.ProjectID, "info", "ticket.confirmed",
-			fmt.Sprintf("Ticket #%d in %q closed: %s confirmed the fix", t.ID, t.ProjectName, sess.UserName))
+			fmt.Sprintf("Ticket #%d in %q closed: %s confirmed the fix", t.ID, t.ProjectName, sess.name()))
 		s.setFlash(w, r, "ok", "Thanks for confirming. The ticket is closed.")
 	} else {
 		_ = s.store.AddProjectEvent(r.Context(), t.ProjectID, "warn", "ticket.reopened",
-			fmt.Sprintf("Ticket #%d in %q reopened: %s says it is not fixed", t.ID, t.ProjectName, sess.UserName))
+			fmt.Sprintf("Ticket #%d in %q reopened: %s says it is not fixed", t.ID, t.ProjectName, sess.name()))
 		s.setFlash(w, r, "ok", "Thanks. The ticket is open again"+s.ticketFollowUp(context.WithoutCancel(r.Context()), t, body))
 	}
 	s.redirect(w, r, "/portal/tickets/"+itoa64(t.ID))

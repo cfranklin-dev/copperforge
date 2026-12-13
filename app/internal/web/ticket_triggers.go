@@ -131,7 +131,7 @@ func (s *Server) handleTicketTriggersSave(w http.ResponseWriter, r *http.Request
 func ticketRunInput(t store.Ticket, projectName, answers string) string {
 	submitter := t.Submitter
 	if submitter == "" {
-		submitter = "a portal user"
+		submitter = "a portal user" // deleted since
 	}
 	body := strings.TrimSpace(t.Body)
 	if body == "" {

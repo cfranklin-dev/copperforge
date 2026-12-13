@@ -104,11 +104,8 @@ func (s *Server) handleTicketImage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePortalTicketImage(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.portalUser(w, r)
-	if !ok {
-		return
-	}
-	t, ok := s.portalTicket(w, r, sess) // owner and current member only
+	sess := sessionFrom(r.Context())
+	t, ok := s.portalTicket(w, r, sess) // its submitter only, while they may use the project
 	if !ok {
 		return
 	}

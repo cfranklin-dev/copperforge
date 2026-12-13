@@ -52,6 +52,6 @@
   </div>
 </form>
 {{else}}
-<div class="alert warn">You do not have access to any project yet. Ask the administrator to add you to one.</div>
+{{template "portal-no-projects" .Portal}}
 {{end}}
 {{end}}

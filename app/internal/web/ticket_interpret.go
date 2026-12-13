@@ -330,10 +330,7 @@ func ticketAnswersText(fields []store.QuestionField, answers map[string]string) 
 // handlePortalTicketAnswers takes the submitter's answers to the
 // interpreter's questions and starts the ticket's workflow.
 func (s *Server) handlePortalTicketAnswers(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.portalUser(w, r)
-	if !ok {
-		return
-	}
+	sess := sessionFrom(r.Context())
 	t, ok := s.portalTicket(w, r, sess)
 	if !ok {
 		return
@@ -357,7 +354,7 @@ func (s *Server) handlePortalTicketAnswers(w http.ResponseWriter, r *http.Reques
 	f := newForm(r)
 	answers := parseAnswers(q.Fields, f)
 	if f.Errors.any() {
-		d, err := s.ticketDetail(r, t, formData{})
+		d, err := s.ticketDetail(r, t, formData{}, false)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
@@ -378,7 +375,7 @@ func (s *Server) handlePortalTicketAnswers(w http.ResponseWriter, r *http.Reques
 	}
 	ctx := context.WithoutCancel(r.Context())
 	_ = s.store.AddProjectEvent(ctx, t.ProjectID, "info", "ticket.answered",
-		fmt.Sprintf("Ticket #%d: %s answered the interpreter's questions", t.ID, sess.UserName))
+		fmt.Sprintf("Ticket #%d: %s answered the interpreter's questions", t.ID, sess.name()))
 	s.startTicketRunNow(ctx, t.ID)
 	s.setFlash(w, r, "ok", "Thanks, your answers were added to the ticket.")
 	s.redirect(w, r, back)

@@ -31,8 +31,9 @@ type Ticket struct {
 	ID          int64
 	ProjectID   int64
 	ProjectName string
-	UserID      int64  // submitter; 0 = administrator or a deleted user
-	Submitter   string // submitter's display name ("" when UserID is 0)
+	UserID      int64  // submitter; 0 = the built-in administrator (ByAdmin) or a deleted user
+	ByAdmin     bool   // the built-in administrator submitted it (issue #195)
+	Submitter   string // submitter's display name ("" for a deleted user)
 	Title       string
 	Body        string
 	Type        string
@@ -85,8 +86,8 @@ type TicketComment struct {
 	CreatedAt time.Time
 }
 
-const ticketCols = `t.id, t.project_id, p.name, COALESCE(t.user_id, 0),
-	COALESCE(NULLIF(u.display_name, ''), u.username, ''), t.title, t.body, t.type, t.priority, t.status,
+const ticketCols = `t.id, t.project_id, p.name, COALESCE(t.user_id, 0), t.by_admin,
+	COALESCE(NULLIF(u.display_name, ''), u.username, CASE WHEN t.by_admin THEN '` + BuiltinAdminName + `' ELSE '' END), t.title, t.body, t.type, t.priority, t.status,
 	t.created_at, t.updated_at, (SELECT COUNT(*) FROM ticket_comments c WHERE c.ticket_id = t.id),
 	(SELECT COUNT(*) FROM ticket_images i WHERE i.ticket_id = t.id),
 	EXISTS (SELECT 1 FROM ticket_questions q WHERE q.ticket_id = t.id AND q.state = 'pending'),
@@ -100,7 +101,7 @@ const ticketFrom = ` FROM tickets t JOIN projects p ON p.id = t.project_id LEFT 
 func scanTicket(sc interface{ Scan(...any) error }) (Ticket, error) {
 	var t Ticket
 	var resolved sql.NullTime
-	err := sc.Scan(&t.ID, &t.ProjectID, &t.ProjectName, &t.UserID, &t.Submitter, &t.Title, &t.Body, &t.Type,
+	err := sc.Scan(&t.ID, &t.ProjectID, &t.ProjectName, &t.UserID, &t.ByAdmin, &t.Submitter, &t.Title, &t.Body, &t.Type,
 		&t.Priority, &t.Status, &t.CreatedAt, &t.UpdatedAt, &t.Comments, &t.Images, &t.NeedsInfo, &t.Scope, &t.ScopeApproved,
 		&t.ForgeRepo, &t.ForgeIssue, &t.ForgeURL, &t.ForgeError, &resolved,
 		&t.Followups, &t.FollowupNotes, &t.FollowupResolution)
@@ -115,9 +116,9 @@ func (s *Store) CreateTicket(ctx context.Context, t Ticket) (int64, error) {
 	}
 	now := s.now()
 	res, err := s.db.W.ExecContext(ctx, `INSERT INTO tickets
-		(project_id, user_id, title, body, type, priority, status, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		t.ProjectID, nullID(t.UserID), t.Title, t.Body, t.Type, t.Priority, t.Status, now, now)
+		(project_id, user_id, by_admin, title, body, type, priority, status, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		t.ProjectID, nullID(t.UserID), t.ByAdmin && t.UserID == 0, t.Title, t.Body, t.Type, t.Priority, t.Status, now, now)
 	if err != nil {
 		return 0, mapErr(err)
 	}
@@ -134,6 +135,7 @@ func (s *Store) GetTicket(ctx context.Context, id int64) (Ticket, error) {
 type TicketFilter struct {
 	ProjectID     int64
 	UserID        int64 // only this submitter's tickets
+	ByAdmin       bool  // only the built-in administrator's own tickets (issue #195)
 	MemberOnly    bool  // with UserID: only projects the user is still a member of
 	Status        string
 	Active        bool // only open or in-progress tickets
@@ -158,6 +160,9 @@ func (s *Store) ListTickets(ctx context.Context, f TicketFilter) ([]Ticket, erro
 		if f.MemberOnly {
 			q += ` AND EXISTS (SELECT 1 FROM project_members m WHERE m.user_id = t.user_id AND m.project_id = t.project_id)`
 		}
+	}
+	if f.ByAdmin {
+		q += ` AND t.by_admin = 1`
 	}
 	if f.Active {
 		q += ` AND t.status IN ('open', 'in_progress')`
@@ -278,13 +283,13 @@ func (s *Store) ListTicketComments(ctx context.Context, ticketID int64) ([]Ticke
 // ResolveTicket adds a comment and marks the ticket resolved in one
 // transaction (close-ticket steps, issues #36 and #161): the submitter then
 // confirms the fix (ConfirmTicket) or the ticket closes by itself a week
-// later (CloseStaleResolved). A ticket without a submitter to ask is closed
+// later (CloseStaleResolved). A ticket whose submitter was deleted is closed
 // at once, and a closed ticket only gets the comment. It returns the
 // ticket's earlier status and the new one.
 func (s *Store) ResolveTicket(ctx context.Context, c TicketComment) (prev, status string, err error) {
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		var user sql.NullInt64
-		if err := tx.QueryRowContext(ctx, `SELECT status, user_id FROM tickets WHERE id = ?`, c.TicketID).Scan(&prev, &user); err != nil {
+		var asks bool // there is a submitter to ask
+		if err := tx.QueryRowContext(ctx, `SELECT status, user_id IS NOT NULL OR by_admin FROM tickets WHERE id = ?`, c.TicketID).Scan(&prev, &asks); err != nil {
 			return err
 		}
 		now := s.now()
@@ -296,7 +301,7 @@ func (s *Store) ResolveTicket(ctx context.Context, c TicketComment) (prev, statu
 		case prev == "closed":
 			status = prev
 			return nil
-		case !user.Valid:
+		case !asks:
 			status = "closed"
 			_, err := tx.ExecContext(ctx, `UPDATE tickets SET status = 'closed', resolved_at = NULL, updated_at = ? WHERE id = ?`, now, c.TicketID)
 			return err

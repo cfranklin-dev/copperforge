@@ -201,9 +201,12 @@ func TestUserAdminAndPortalTickets(t *testing.T) {
 		t.Fatalf("session after delete: %d", rec.Code)
 	}
 
-	// The administrator visiting the portal lands on the ticket list.
-	if rec := a.get("/portal"); rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/tickets" {
-		t.Fatalf("admin portal: %d %q", rec.Code, rec.Header().Get("Location"))
+	// The administrator's portal holds only their own tickets (issue #195).
+	if rec := a.get("/portal?status="); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "Checkout broken") {
+		t.Fatalf("admin portal: %d %s", rec.Code, rec.Body)
+	}
+	if rec := a.get("/portal/tickets/" + tid); rec.Code != http.StatusNotFound {
+		t.Fatalf("deleted user's ticket on the admin's portal: %d", rec.Code)
 	}
 	if rec := a.post("/tickets/"+tid+"/delete", nil); rec.Code != http.StatusSeeOther {
 		t.Fatal("delete ticket")

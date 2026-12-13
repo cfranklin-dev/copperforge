@@ -81,10 +81,7 @@ func (d *describeThrottle) allow(user int64, now time.Time) bool {
 // there is nothing to suggest: no title, a throttled user, no API key or any
 // model problem. Failures are logged, never shown.
 func (s *Server) handlePortalTicketDescribe(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.portalUser(w, r)
-	if !ok {
-		return
-	}
+	sess := sessionFrom(r.Context())
 	_ = r.ParseForm()
 	title := clip(strings.TrimSpace(r.PostForm.Get("title")), describeMaxTitle)
 	notes := clip(strings.TrimSpace(r.PostForm.Get("body")), describeMaxNotes)
@@ -101,7 +98,7 @@ func (s *Server) handlePortalTicketDescribe(w http.ResponseWriter, r *http.Reque
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-	if member, err := s.store.IsMember(r.Context(), sess.UserID, pid); err != nil || !member {
+	if allowed, err := s.portalAllowed(r.Context(), sess, pid); err != nil || !allowed {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}

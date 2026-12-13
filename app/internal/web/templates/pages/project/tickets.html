@@ -1,7 +1,7 @@
 {{/* Tickets tab (issues #30, #34, #106): ticket triggers, then the
      project's tickets. */}}
 {{define "project-tab-tickets"}}{{$d := .Data}}{{$p := $d.Project}}
-<div class="toolbar"><a class="button secondary small" href="/users/new?project_id={{$p.ID}}">Add portal user</a></div>
+<div class="toolbar"><a class="button secondary small" href="/portal/tickets/new?project_id={{$p.ID}}">New ticket</a> <a class="button secondary small" href="/users/new?project_id={{$p.ID}}">Add portal user</a></div>
 <section class="card stack" id="ticket-triggers">
   <div class="card-head"><h2>Automatic workflows</h2></div>
   {{if $d.Workflows}}

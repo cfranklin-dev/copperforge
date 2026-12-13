@@ -148,9 +148,15 @@ type ticketDetail struct {
 	// (issue #190).
 	CanRerun    bool
 	FollowupMax int
+	// Mine: the person looking at it submitted it (issue #195), so their
+	// answers and confirmation are on its portal page.
+	Mine bool
 }
 
-func (s *Server) ticketDetail(r *http.Request, t store.Ticket, f formData) (ticketDetail, error) {
+// ticketDetail loads a ticket page: the administrators' view, or with admin
+// false the submitter's on the portal, which an administrator gets too for
+// their own ticket (issue #195).
+func (s *Server) ticketDetail(r *http.Request, t store.Ticket, f formData, admin bool) (ticketDetail, error) {
 	cs, err := s.store.ListTicketComments(r.Context(), t.ID)
 	if err != nil {
 		return ticketDetail{}, err
@@ -165,15 +171,15 @@ func (s *Server) ticketDetail(r *http.Request, t store.Ticket, f formData) (tick
 	d := ticketDetail{Ticket: t, Comments: cs, Statuses: store.TicketStatuses, Priorities: store.TicketPriorities,
 		Types: store.TicketTypes, Form: f, CanMirror: s.canMirrorTicket(r.Context(), t), Images: images,
 		AnswerForm: formData{Values: url.Values{}, Errors: formErrors{}}, Change: s.ticketChangeOf(r.Context(), t),
-		ConfirmForm: emptyForm(), CloseDue: ticketCloseDue(t), DeclineForm: emptyForm(), FollowupMax: ticketFollowupMax}
-	// Portal users get the submitter's view; everyone else the admin one.
-	if d.Work, err = s.ticketWork(r, t, !sessionFrom(r.Context()).isUser()); err != nil {
+		ConfirmForm: emptyForm(), CloseDue: ticketCloseDue(t), DeclineForm: emptyForm(), FollowupMax: ticketFollowupMax,
+		Mine: sessionFrom(r.Context()).submitted(t)}
+	if d.Work, err = s.ticketWork(r, t, admin); err != nil {
 		return d, err
 	}
-	if err := s.loadTicketScope(r.Context(), &d, !sessionFrom(r.Context()).isUser()); err != nil {
+	if err := s.loadTicketScope(r.Context(), &d, admin); err != nil {
 		return d, err
 	}
-	if !sessionFrom(r.Context()).isUser() {
+	if admin {
 		d.CanRerun = s.ticketRerunBlocked(r.Context(), t) == ""
 	}
 	rounds, err := s.store.ListTicketQuestions(r.Context(), t.ID)
@@ -210,7 +216,7 @@ func (s *Server) handleTicket(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	d, err := s.ticketDetail(r, t, formData{})
+	d, err := s.ticketDetail(r, t, formData{}, true)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -255,7 +261,7 @@ func (s *Server) handleTicketComment(w http.ResponseWriter, r *http.Request) {
 	}
 	f, body := commentForm(r)
 	if f.Errors.any() {
-		d, err := s.ticketDetail(r, t, f)
+		d, err := s.ticketDetail(r, t, f, true)
 		if err != nil {
 			s.serverError(w, r, err)
 			return

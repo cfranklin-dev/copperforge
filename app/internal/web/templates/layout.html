@@ -37,7 +37,7 @@
     <nav id="nav" class="nav" aria-label="Main">
       <a class="nav-icon" href="/" aria-label="Dashboard" title="Dashboard" {{if eq .Nav "dashboard"}}aria-current="page"{{end}}>{{template "icon" "home"}}</a>
       <a href="/projects" {{if eq .Nav "projects"}}aria-current="page"{{end}}>Projects</a>
-      <a href="/tickets" {{if or (eq .Nav "tickets") (eq .Nav "users")}}aria-current="page"{{end}}>Tickets</a>
+      <a href="/tickets" {{if or (eq .Nav "tickets") (eq .Nav "users") (eq .Nav "portal")}}aria-current="page"{{end}}>Tickets</a>
       <a href="/nodes" {{if eq .Nav "nodes"}}aria-current="page"{{end}}>Nodes</a>
       <details class="nav-group{{if or (eq .Nav "agents") (eq .Nav "workflows")}} current{{end}}" _="on click from elsewhere remove @open from me">
         <summary>Engineer</summary>

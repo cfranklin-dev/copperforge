@@ -3,7 +3,10 @@
 {{$t := .Data.Ticket}}
 <div class="page-head">
   <h1>#{{$t.ID}} {{$t.Title}}</h1>
-  <div class="actions"><a class="button secondary" href="/portal">My tickets</a></div>
+  <div class="actions">
+    {{if not .Portal}}<a class="button secondary" href="/tickets/{{$t.ID}}">Manage ticket</a>{{end}}
+    <a class="button secondary" href="/portal">My tickets</a>
+  </div>
 </div>
 {{template "ticket-scope" (dict "Ticket" $t "Scope" .Data.Scope "Change" .Data.ScopeChange "Admin" false "Form" .Data.DeclineForm "CSRF" .CSRF)}}
 {{template "ticket-questions" (dict "Ticket" $t "Questions" .Data.Questions "Form" .Data.AnswerForm "CanAnswer" .Data.CanAnswer "Admin" false "CSRF" .CSRF "Action" (printf "/portal/tickets/%d/answers" $t.ID))}}

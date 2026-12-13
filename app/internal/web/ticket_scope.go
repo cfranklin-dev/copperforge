@@ -321,7 +321,7 @@ func (s *Server) handleTicketScope(w http.ResponseWriter, r *http.Request) {
 		f := newForm(r)
 		note := f.text("decline_note", "A note to the submitter", true, scopeMaxDecline)
 		if f.Errors.any() {
-			d, err := s.ticketDetail(r, t, formData{})
+			d, err := s.ticketDetail(r, t, formData{}, true)
 			if err != nil {
 				s.serverError(w, r, err)
 				return

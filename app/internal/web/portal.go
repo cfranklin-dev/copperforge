@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -14,17 +15,36 @@ import (
 // The ticket portal (issue #30) is the only part of Copperforge a portal user
 // can reach (see userPath). Every handler re-checks project membership on
 // each request, so removing a member takes effect immediately, and tickets
-// of other users or projects answer 404.
+// of other users or projects answer 404. Administrators submit tickets here
+// too (issue #195), for every project; they also see only their own tickets
+// here and manage everyone's under /tickets.
 
-// portalUser returns the portal user's session, or redirects administrators
-// to the admin ticket list.
-func (s *Server) portalUser(w http.ResponseWriter, r *http.Request) (*session, bool) {
-	sess := sessionFrom(r.Context())
+// portalProjects lists the projects the session may submit tickets for:
+// every project for an administrator, a portal user's memberships otherwise.
+func (s *Server) portalProjects(ctx context.Context, sess *session) ([]store.Project, error) {
 	if !sess.isUser() {
-		s.redirect(w, r, "/tickets")
-		return nil, false
+		return s.store.ListProjects(ctx)
 	}
-	return sess, true
+	return s.store.MemberProjects(ctx, sess.UserID)
+}
+
+// portalAllowed reports whether the session may use the portal for a project.
+func (s *Server) portalAllowed(ctx context.Context, sess *session, projectID int64) (bool, error) {
+	if sess.isUser() {
+		return s.store.IsMember(ctx, sess.UserID, projectID)
+	}
+	_, err := s.store.GetProject(ctx, projectID)
+	if errors.Is(err, store.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// ownTickets narrows a filter to the session's own tickets, whatever the
+// request's query says.
+func ownTickets(sess *session, f store.TicketFilter) store.TicketFilter {
+	f.UserID, f.ByAdmin, f.MemberOnly = sess.UserID, sess.UserID == 0, sess.isUser()
+	return f
 }
 
 type portalHome struct {
@@ -51,19 +71,14 @@ func portalTicketQuery(r *http.Request) ticketQuery {
 }
 
 func (s *Server) handlePortal(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.portalUser(w, r)
-	if !ok {
-		return
-	}
-	projects, err := s.store.MemberProjects(r.Context(), sess.UserID)
+	sess := sessionFrom(r.Context())
+	projects, err := s.portalProjects(r.Context(), sess)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
 	}
 	q := portalTicketQuery(r)
-	f := q.filter(time.Now())
-	f.UserID, f.MemberOnly = sess.UserID, true // whatever the query says
-	tickets, err := s.store.ListTickets(r.Context(), f)
+	tickets, err := s.store.ListTickets(r.Context(), ownTickets(sess, q.filter(time.Now())))
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -76,7 +91,7 @@ func (s *Server) handlePortal(w http.ResponseWriter, r *http.Request) {
 		d.Empty = "You have no open tickets."
 	}
 	if q.Status != "" && q.Status != "resolved" {
-		resolved, err := s.store.ListTickets(r.Context(), store.TicketFilter{UserID: sess.UserID, MemberOnly: true, Status: "resolved"})
+		resolved, err := s.store.ListTickets(r.Context(), ownTickets(sess, store.TicketFilter{Status: "resolved"}))
 		if err != nil {
 			s.serverError(w, r, err)
 			return
@@ -95,7 +110,7 @@ type portalTicketForm struct {
 }
 
 func (s *Server) portalForm(r *http.Request, sess *session, v url.Values) (formData, error) {
-	projects, err := s.store.MemberProjects(r.Context(), sess.UserID)
+	projects, err := s.portalProjects(r.Context(), sess)
 	return formData{Values: v, Errors: formErrors{}, Extra: portalTicketForm{
 		Projects: projects, Types: store.TicketTypes, Priorities: store.TicketPriorities,
 		MaxImages: store.MaxTicketImages, MaxImageMB: fmt.Sprintf("%.2g", float64(store.MaxTicketImageBytes)/1e6),
@@ -103,10 +118,7 @@ func (s *Server) portalForm(r *http.Request, sess *session, v url.Values) (formD
 }
 
 func (s *Server) handlePortalTicketNew(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.portalUser(w, r)
-	if !ok {
-		return
-	}
+	sess := sessionFrom(r.Context())
 	f, err := s.portalForm(r, sess, url.Values{
 		"project_id": {r.URL.Query().Get("project_id")}, "type": {""}, "priority": {"normal"}, // no type until the submitter picks one (issue #75)
 	})
@@ -118,10 +130,7 @@ func (s *Server) handlePortalTicketNew(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePortalTicketCreate(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.portalUser(w, r)
-	if !ok {
-		return
-	}
+	sess := sessionFrom(r.Context())
 	// The form is multipart when it carries images (issue #99); the CSRF
 	// check has usually parsed it already.
 	if err := r.ParseMultipartForm(maxTicketUpload); err != nil && !errors.Is(err, http.ErrNotMultipart) {
@@ -135,6 +144,7 @@ func (s *Server) handlePortalTicketCreate(w http.ResponseWriter, r *http.Request
 	}
 	t := store.Ticket{
 		UserID:   sess.UserID,
+		ByAdmin:  sess.UserID == 0,
 		Title:    f.text("title", "Title", true, 200),
 		Body:     f.text("body", "Description", false, 20000),
 		Type:     f.Values.Get("type"),
@@ -149,7 +159,7 @@ func (s *Server) handlePortalTicketCreate(w http.ResponseWriter, r *http.Request
 	pid, err := strconv.ParseInt(f.Values.Get("project_id"), 10, 64)
 	member := false
 	if err == nil && pid > 0 {
-		if member, err = s.store.IsMember(r.Context(), sess.UserID, pid); err != nil {
+		if member, err = s.portalAllowed(r.Context(), sess, pid); err != nil {
 			s.serverError(w, r, err)
 			return
 		}
@@ -184,7 +194,7 @@ func (s *Server) handlePortalTicketCreate(w http.ResponseWriter, r *http.Request
 		note = fmt.Sprintf(" with %d image(s)", len(images))
 	}
 	_ = s.store.AddProjectEvent(r.Context(), pid, "info", "ticket.created",
-		"Ticket #"+itoa64(id)+" ("+t.Type+", "+t.Priority+") submitted for \""+p.Name+"\" by "+sess.UserName+note)
+		"Ticket #"+itoa64(id)+" ("+t.Type+", "+t.Priority+") submitted for \""+p.Name+"\" by "+sess.name()+note)
 	_ = s.mirrorTicket(r.Context(), id, false) // failures are recorded on the ticket for the administrator
 	// Failures go to the project log, never to the submitter.
 	switch s.triggerTicketWorkflow(r.Context(), id, false) {
@@ -198,8 +208,8 @@ func (s *Server) handlePortalTicketCreate(w http.ResponseWriter, r *http.Request
 	s.redirect(w, r, "/portal/tickets/"+itoa64(id))
 }
 
-// portalTicket loads a ticket the portal user owns in a project they are
-// still a member of; anything else is a 404.
+// portalTicket loads a ticket the session's person submitted, in a project
+// they may still use the portal for; anything else is a 404.
 func (s *Server) portalTicket(w http.ResponseWriter, r *http.Request, sess *session) (store.Ticket, bool) {
 	id, ok := pathID(r, "id")
 	if !ok {
@@ -211,11 +221,11 @@ func (s *Server) portalTicket(w http.ResponseWriter, r *http.Request, sess *sess
 		s.storeError(w, r, err)
 		return t, false
 	}
-	if t.UserID != sess.UserID {
+	if !sess.submitted(t) {
 		s.notFound(w, r)
 		return t, false
 	}
-	member, err := s.store.IsMember(r.Context(), sess.UserID, t.ProjectID)
+	member, err := s.portalAllowed(r.Context(), sess, t.ProjectID)
 	if err != nil {
 		s.serverError(w, r, err)
 		return t, false
@@ -228,15 +238,12 @@ func (s *Server) portalTicket(w http.ResponseWriter, r *http.Request, sess *sess
 }
 
 func (s *Server) handlePortalTicket(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.portalUser(w, r)
-	if !ok {
-		return
-	}
+	sess := sessionFrom(r.Context())
 	t, ok := s.portalTicket(w, r, sess)
 	if !ok {
 		return
 	}
-	d, err := s.ticketDetail(r, t, formData{})
+	d, err := s.ticketDetail(r, t, formData{}, false)
 	if err != nil {
 		s.serverError(w, r, err)
 		return
@@ -245,17 +252,14 @@ func (s *Server) handlePortalTicket(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePortalTicketComment(w http.ResponseWriter, r *http.Request) {
-	sess, ok := s.portalUser(w, r)
-	if !ok {
-		return
-	}
+	sess := sessionFrom(r.Context())
 	t, ok := s.portalTicket(w, r, sess)
 	if !ok {
 		return
 	}
 	f, body := commentForm(r)
 	if f.Errors.any() {
-		d, err := s.ticketDetail(r, t, f)
+		d, err := s.ticketDetail(r, t, f, false)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
@@ -264,12 +268,12 @@ func (s *Server) handlePortalTicketComment(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if _, err := s.store.AddTicketComment(r.Context(), store.TicketComment{
-		TicketID: t.ID, UserID: sess.UserID, Author: sess.UserName, Body: body,
+		TicketID: t.ID, UserID: sess.UserID, Author: sess.name(), Body: body,
 	}); err != nil {
 		s.storeError(w, r, err)
 		return
 	}
-	_ = s.mirrorComment(r.Context(), t.ID, sess.UserName, body)
+	_ = s.mirrorComment(r.Context(), t.ID, sess.name(), body)
 	s.setFlash(w, r, "ok", "Comment added.")
 	s.redirect(w, r, "/portal/tickets/"+itoa64(t.ID))
 }

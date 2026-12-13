@@ -87,9 +87,12 @@ func TestPortalTicketDescribe(t *testing.T) {
 		t.Fatalf("cut-off draft: %d", res.StatusCode)
 	}
 
-	// Administrators are sent to their own ticket list.
-	if rec := a.post("/portal/tickets/describe", url.Values{"project_id": {itoa(pid)}, "title": {"x"}}); rec.Code == http.StatusOK {
-		t.Fatal("admin got a draft")
+	// Administrators get drafts too, for any project (issue #195).
+	e.fake.Respond = func(ctx context.Context, req llm.Request) (llm.Result, error) {
+		return llm.Result{Text: "Draft.", StopReason: "end_turn"}, nil
+	}
+	if rec := a.post("/portal/tickets/describe", url.Values{"project_id": {itoa(other)}, "title": {"x"}}); rec.Code != http.StatusOK {
+		t.Fatalf("admin draft: %d", rec.Code)
 	}
 }
 

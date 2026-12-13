@@ -35,6 +35,18 @@ type session struct {
 // administrator. Everything else is default deny for these (issue #30).
 func (s *session) isUser() bool { return s != nil && s.UserID != 0 && !s.Admin }
 
+// name is the display name shown to others, also for the built-in
+// administrator, who has no user row.
+func (s *session) name() string { return s.actor("").Name }
+
+// submitted reports whether the session's person submitted the ticket.
+func (s *session) submitted(t store.Ticket) bool {
+	if s.UserID == 0 {
+		return t.ByAdmin
+	}
+	return t.UserID == s.UserID
+}
+
 type ctxKey int
 
 const sessionKey ctxKey = iota

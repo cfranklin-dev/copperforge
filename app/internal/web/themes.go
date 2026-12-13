@@ -160,7 +160,8 @@ func (s *Server) handleThemePick(w http.ResponseWriter, r *http.Request) {
 
 // handlePortalTheme is the portal's theme page.
 func (s *Server) handlePortalTheme(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.portalUser(w, r); !ok {
+	if !sessionFrom(r.Context()).isUser() {
+		s.redirect(w, r, themePage(r)) // administrators pick theirs in Settings
 		return
 	}
 	p, err := s.themePicker(r.Context())
