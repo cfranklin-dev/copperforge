@@ -924,6 +924,7 @@ func (s *Store) DeploymentNote(ctx context.Context, projectID int64) string {
 	if c.ProdNodeID != 0 {
 		fmt.Fprintf(&b, "Prod: branch %s on node %s", c.ProdBranch, nodeName(c.ProdNodeID))
 		b.WriteString(addressNote(addrs[EnvProd]))
+		b.WriteString(c.stoppedNote(EnvProd))
 		if u := noteURL(c.HealthURL); u != "" {
 			fmt.Fprintf(&b, "; health check %s", u)
 		}
@@ -934,6 +935,7 @@ func (s *Store) DeploymentNote(ctx context.Context, projectID int64) string {
 	if c.DevNodeID != 0 {
 		fmt.Fprintf(&b, "Dev: branch %s on node %s, deployed after every change of that branch", p.DefaultBranch, nodeName(c.DevNodeID))
 		b.WriteString(addressNote(addrs[EnvDev]))
+		b.WriteString(c.stoppedNote(EnvDev))
 		if u := noteURL(c.DevHealthURL); u != "" {
 			fmt.Fprintf(&b, "; health check %s", u)
 		}
@@ -1022,6 +1024,18 @@ func addressNote(urls []AppURL) string {
 		out = append(out, u.URL)
 	}
 	return "; addresses " + strings.Join(out, ", ")
+}
+
+// stoppedNote says when an environment's app is stopped on purpose, so an
+// agent does not take it for a fault.
+func (c DeployConfig) stoppedNote(env string) string {
+	switch {
+	case c.Off(env):
+		return "; turned off by an administrator: nothing answers there and nothing is deployed to it until they turn it on"
+	case c.Stopped(env):
+		return "; stopped while it matches prod, until the next dev deployment"
+	}
+	return ""
 }
 
 // noteURL is a health check URL for prompts: without its query and

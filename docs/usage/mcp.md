@@ -32,6 +32,8 @@ Good to know:
 - A token can do all of the above, including releasing to production, as the administrator who made it. Keep it like a password, and revoke it on Settings when it is no longer needed. It stops working at once when its owner is no longer an administrator.
 - Claude Code asks before it uses a tool unless you allow it. Keep that question for the tools that merge, push, approve and deploy.
 - The project's own rules stay in force: pushing must be allowed, deployments must be on, and an import must be finished. Every deployment started through MCP gets the security review, even in a project that skips it. (A run's own merge step deploys to dev by the project's setting, as always.)
+- An environment an administrator turned off stays off: `deploy_dev` and `deploy_prod` are refused, and merging or promoting deploys nothing to it.
+- `list_branches` marks branches that cannot be merged because they belong to an import or reconcile.
 - Ticket text reaches Claude Code when it reads a ticket. People outside your team may have written it, so Copperforge tells Claude to treat it as data, but check what Claude proposes before you let it merge or deploy.
 - Everything is logged under the administrator's name with "via MCP" and the token's name.
 - Not possible through MCP: deploying past a blocked security review, settings, credentials, users, nodes, deleting things, backups and updates. Use the web pages.

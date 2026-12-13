@@ -23,6 +23,12 @@ if [ -z "$ids" ]; then
   echo "Nothing of $proj is running"
   exit 0
 fi
+# "always" would start the app again when Docker or the node restarts.
+for id in $ids; do
+  if [ "$(docker inspect -f '{{.HostConfig.RestartPolicy.Name}}' "$id")" = always ]; then
+    docker update --restart unless-stopped "$id" >/dev/null
+  fi
+done
 docker stop $ids >/dev/null
 echo "Stopped the stack $proj (containers and volumes are kept)"`
 

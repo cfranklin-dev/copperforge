@@ -1116,10 +1116,10 @@ func (m *mcpTools) deployTools() []mcp.Tool {
 				}
 				return mcpJSON(out)
 			}),
-		mcpTool("deploy_dev", "Deploy dev", "Deploy the dev branch's tip to the project's dev node, after a security review.", onProject, need, mcpOutside, m.onProject("/deploy/dev", confirmYes)),
+		mcpTool("deploy_dev", "Deploy dev", "Deploy the dev branch's tip to the project's dev node, after a security review. Refused while an administrator has turned dev off.", onProject, need, mcpOutside, m.onProject("/deploy/dev", confirmYes)),
 		mcpTool("promote", "Promote dev to prod", "Release: merge dev into prod, push prod when the project allows pushing, and deploy it to production (always security-reviewed first) when deployments are on. Only when the user asked to release.",
 			onProject, need, mcpOutside, m.onProject("/deploy/promote", confirmYes)),
-		mcpTool("deploy_prod", "Deploy prod again", "Deploy the current prod branch to production again, without promoting anything new. Only when the user asked for it.",
+		mcpTool("deploy_prod", "Deploy prod again", "Deploy the current prod branch to production again, without promoting anything new. Refused while an administrator has turned prod off. Only when the user asked for it.",
 			onProject, need, mcpOutside, m.onProject("/deploy/run", confirmYes)),
 		mcpTool("cancel_deployment", "Cancel a deployment", "Cancel a deployment that has not ended.", one, []string{"deployment_id"}, mcpShared,
 			func(ctx context.Context, in deploymentArgs) mcp.Result {

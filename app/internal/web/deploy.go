@@ -195,13 +195,14 @@ func (s *Server) devDeploy(ctx context.Context, projectID int64, review bool) (i
 }
 
 // redeployDev is devDeploy for a person who asked for this deployment: it
-// also turns dev on when it is off (issue #194).
+// also turns dev on when it is off (issue #194), except for an MCP client:
+// that stays an administrator's decision on the web pages.
 func (s *Server) redeployDev(ctx context.Context, projectID int64) (int64, error) {
 	trigger := store.TriggerDev
 	if viaMCP(ctx) {
 		trigger = store.TriggerDevAgent
 	}
-	return s.deployDevTip(ctx, projectID, trigger, true)
+	return s.deployDevTip(ctx, projectID, trigger, !viaMCP(ctx))
 }
 
 // devDeployAs is devDeploy with the deployment's trigger, which decides
@@ -237,6 +238,11 @@ func (s *Server) deployDevTip(ctx context.Context, projectID int64, trigger stri
 		return 0, errors.New(p.DefaultBranch + " has no commits yet")
 	}
 	id, err := s.startDeploymentWith(ctx, p, cfg, store.Deployment{Commit: st.DevTip, Trigger: trigger, Env: store.EnvDev, TurnOn: turnOn})
+	if errors.Is(err, store.ErrConflict) && cfg.DevOff {
+		// A waiting deployment starts as an automatic one, which an
+		// environment that is off refuses.
+		return 0, errors.New("another deployment is running, and dev is turned off; try again when it ends")
+	}
 	if errors.Is(err, store.ErrConflict) {
 		_ = s.store.SetDevWanted(ctx, projectID, true, review || cfg.DevReview, trigger == store.TriggerDevAgent || cfg.DevAgent)
 		_ = s.store.AddProjectEvent(ctx, projectID, "info", "deploy.dev_waiting", "A dev deployment waits for the running deployment to end")
@@ -747,7 +753,7 @@ func (s *Server) handleDeployRun(w http.ResponseWriter, r *http.Request) {
 	case !s.deploymentsOn(ctx, cfg):
 		s.setFlash(w, r, "error", "Deployments are turned off.")
 	default:
-		id, err := s.startDeploymentWith(ctx, p, cfg, store.Deployment{Commit: st.ProdTip, Trigger: store.TriggerManual, Env: store.EnvProd, TurnOn: true})
+		id, err := s.startDeploymentWith(ctx, p, cfg, store.Deployment{Commit: st.ProdTip, Trigger: store.TriggerManual, Env: store.EnvProd, TurnOn: !viaMCP(ctx)})
 		if errors.Is(err, store.ErrConflict) {
 			s.setFlash(w, r, "warn", "A deployment is already running.")
 			break

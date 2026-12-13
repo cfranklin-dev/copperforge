@@ -167,6 +167,19 @@ func TestAppStopScriptFixed(t *testing.T) {
 	}
 }
 
+func TestAppStopScriptKeepsItStopped(t *testing.T) {
+	// The stub docker prints nothing for inspect, so only the calls' order
+	// is checked: the restart policy is looked at before the stop.
+	out, err := runScript(t, AppStopScript, composeApp(t, ""), false, "FAKE_PS=1")
+	i, j := strings.Index(out, "docker inspect"), strings.Index(out, "docker stop")
+	if err != nil || i < 0 || j < i {
+		t.Fatalf("stop: err %v, output %q", err, out)
+	}
+	if !strings.Contains(AppStopScript, "docker update --restart unless-stopped") {
+		t.Error("an app with the restart policy always would start again after a reboot")
+	}
+}
+
 func TestAppStartScript(t *testing.T) {
 	// Issue #194: starts only the app's own stopped containers.
 	req := AppStartExec("on-1", "shop")

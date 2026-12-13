@@ -165,6 +165,20 @@ func TestTurnProdOffAndOn(t *testing.T) {
 		t.Fatal("a promotion deployed a prod that is off")
 	}
 
+	// Nor does an MCP client's redeploy: that is an agent's.
+	req := httptest.NewRequest(http.MethodPost, base+"/run", strings.NewReader("confirm=yes"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req = withSession(req, &session{Admin: true, MCP: "laptop"})
+	req.SetPathValue("id", itoa(pid))
+	rec := httptest.NewRecorder()
+	e.srv.handleDeployRun(rec, req)
+	if f := flashOf(rec); !off() || !strings.Contains(f, "turned off") {
+		t.Fatalf("redeploy over MCP: off %v, flash %q", off(), f)
+	}
+	if note := e.store.DeploymentNote(ctx, pid); !strings.Contains(note, "turned off by an administrator") {
+		t.Error("agents are not told that prod is off")
+	}
+
 	// Turn on starts the same containers.
 	a.post(base+"/prod/on", yes)
 	if off() || ran(deploy.AppStartScript) != 1 || !routed() {
@@ -175,7 +189,7 @@ func TestTurnProdOffAndOn(t *testing.T) {
 	if !off() || routed() {
 		t.Fatal("not off again")
 	}
-	rec := a.post(base+"/run", url.Values{"confirm": {"yes"}})
+	rec = a.post(base+"/run", url.Values{"confirm": {"yes"}})
 	if d := e.waitDeployment(deploymentIDFrom(rec.Header().Get("Location"))); d.Status != store.DeploySucceeded {
 		t.Fatalf("redeploy: %+v", d)
 	}
