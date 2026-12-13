@@ -7,7 +7,7 @@ import (
 
 // KnownSecrets returns every secret Copperforge stores (API key, forge and
 // Cloudflare tokens, project git tokens and keys, sync and webhook tokens,
-// notification URLs and tokens, legacy deployment credentials), so text
+// notification URLs and tokens, legacy deployment credentials, the secret values of saved .env files), so text
 // leaving the instance can be scrubbed of them (issue #168). Empty values
 // are left out.
 func (s *Store) KnownSecrets(ctx context.Context) ([]string, error) {
@@ -43,5 +43,9 @@ func (s *Store) KnownSecrets(ctx context.Context) ([]string, error) {
 			return nil, err
 		}
 	}
-	return out, nil
+	env, err := s.envSecrets(ctx, 0) // issue #183
+	if err != nil {
+		return nil, fmt.Errorf("secrets: %w", err)
+	}
+	return append(out, env...), nil
 }

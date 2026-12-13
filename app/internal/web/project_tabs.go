@@ -20,6 +20,7 @@ import (
 //	                          settings (issue #97), combined by issue #108;
 //	                          /projects/{id}/sandbox redirects here (devtab.go)
 //	/projects/{id}/docker     Container template compiled to docker compose (issue #143)
+//	/projects/{id}/env        The dev and prod .env files (issue #183)
 //	/projects/{id}/deploy     Dev/prod branches and deployments (issue #111)
 //	/projects/{id}/cost       Cost estimate (issue #104)
 //	/projects/{id}/git        Git configuration
@@ -35,6 +36,7 @@ var projectTabs = []projectTab{
 	{"workflows", "Workflows", "/workflows"},
 	{"branches", "Branches", "/branches"},
 	{"docker", "Docker", "/docker"},
+	{"env", ".env", "/env"},
 	{"deploy", "Deploy", "/deploy"},
 	{"cost", "Cost", "/cost"},
 	{"git", "Git configuration", "/git"},
@@ -73,6 +75,9 @@ type projectDetail struct {
 
 	// Docker: the container template (issue #143)
 	Docker dockerTab
+
+	// .env files (issue #183)
+	Env envTab
 
 	// Deploy (issue #111)
 	Deploy deployTab

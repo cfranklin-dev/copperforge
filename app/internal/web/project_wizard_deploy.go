@@ -74,7 +74,7 @@ func wizardTemplateSchema() map[string]any {
 				"read_only": boolean,
 			})),
 			"env":        list(obj(map[string]any{"key": str, "value": str})),
-			"env_file":   map[string]any{"type": "boolean", "description": "read the app directory's .env (secrets set by hand on the node)"},
+			"env_file":   map[string]any{"type": "boolean", "description": "read the app directory's .env (secrets an administrator sets on the project's .env tab)"},
 			"database":   map[string]any{"type": "boolean", "description": "use the managed database (needs postgres)"},
 			"depends_on": strs,
 		})),
@@ -247,7 +247,7 @@ func describeTemplate(t compose.Template) []serviceLine {
 			notes = append(notes, "uses the managed database (DATABASE_URL and PG* variables)")
 		}
 		if sv.EnvFile {
-			notes = append(notes, "reads the app directory's .env on the node")
+			notes = append(notes, "reads the app's .env (the project's .env tab)")
 		}
 		var keys []string // values are plain settings, never secrets (compose.EnvVar)
 		for _, e := range sv.Env {

@@ -68,7 +68,7 @@ func TestReleaseComposeFiles(t *testing.T) {
 	if err != nil || has || len(links) != 0 {
 		t.Fatalf("before: %v %v %v", has, links, err)
 	}
-	out, err := withComposeFiles(data, files, time.Now())
+	out, err := withComposeFiles(data, files, nil, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,12 +88,12 @@ func TestReleaseComposeFiles(t *testing.T) {
 	if same, _ := sameComposeFiles(tampered, files); same {
 		t.Fatal("a tampered file passed as the template's")
 	}
-	out, _ = withComposeFiles(tampered, files, time.Now())
+	out, _ = withComposeFiles(tampered, files, nil, time.Now())
 	if got := archiveFiles(t, out); got[compose.BaseFile] != files.Base || len(got) != 4 {
 		t.Fatalf("tampered release: %v", got)
 	}
 	linked := testArchive(t, map[string]string{"index.html": "hi"}, map[string]string{compose.Dir: "/home/coppersmith/postgres"})
-	out, _ = withComposeFiles(linked, files, time.Now())
+	out, _ = withComposeFiles(linked, files, nil, time.Now())
 	if _, links, _ := releaseFiles(out); links[compose.Dir] {
 		t.Fatal("the symlinked compose folder stayed")
 	}

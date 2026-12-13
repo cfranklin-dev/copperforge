@@ -114,10 +114,9 @@ type shellTabView struct {
 func (s *Server) shellTab(r *http.Request, n store.Node) (shellTabView, error) {
 	v := shellTabView{CanOpen: n.Status == store.NodeActive && s.nodeHub.Connected(n.ID), Max: nodeproto.MaxShells,
 		IdleMinutes: int(shellIdle / time.Minute)}
-	sess := sessionFrom(r.Context())
+	v.NeedsPass = s.needsPassword(sessionFrom(r.Context()))
 	s.shells.mu.Lock()
 	v.Open = s.shells.countFor(n.ID)
-	v.NeedsPass = !s.cfg.AuthDisabled && (sess == nil || time.Since(s.shells.reauth[sess.IDHash]) > shellGrace)
 	s.shells.mu.Unlock()
 	var err error
 	v.Past, err = s.store.ListNodeShells(r.Context(), n.ID)
@@ -152,6 +151,38 @@ func (s *Server) verifyOwnPassword(r *http.Request, sess *session, pw string) bo
 	return bcrypt.CompareHashAndPassword([]byte(hash), []byte(pw)) == nil
 }
 
+// needsPassword reports whether the session must enter its password again
+// before a sensitive action (a shell, showing a .env): not within
+// shellGrace of the last time, nor when the proxy authenticates users.
+func (s *Server) needsPassword(sess *session) bool {
+	s.shells.mu.Lock()
+	defer s.shells.mu.Unlock()
+	return !s.cfg.AuthDisabled && (sess == nil || time.Since(s.shells.reauth[sess.IDHash]) > shellGrace)
+}
+
+// checkPasswordAgain checks the submitted password (throttled) for a
+// sensitive action named in the log, and remembers the success for
+// shellGrace. A failure returns its status and message.
+func (s *Server) checkPasswordAgain(r *http.Request, sess *session, what string) (int, string) {
+	key := clientIP(r) + "|shell|" + strconv.FormatInt(sess.UserID, 10)
+	if wait := s.throttle.blocked(key); wait > 0 {
+		return http.StatusTooManyRequests, "Too many wrong passwords. Try again in " + wait.Round(time.Minute).String() + "."
+	}
+	if !s.verifyOwnPassword(r, sess, r.PostFormValue("password")) {
+		s.throttle.fail(key)
+		s.log.Warn("wrong password for "+what, "path", r.URL.Path, "ip", clientIP(r))
+		return http.StatusUnauthorized, "Wrong password."
+	}
+	s.throttle.reset(key)
+	s.shells.mu.Lock()
+	defer s.shells.mu.Unlock()
+	if s.shells.reauth == nil {
+		s.shells.reauth = map[string]time.Time{}
+	}
+	s.shells.reauth[sess.IDHash] = time.Now()
+	return 0, ""
+}
+
 // handleNodeShellOpen re-authenticates and issues a ticket for a terminal.
 func (s *Server) handleNodeShellOpen(w http.ResponseWriter, r *http.Request) {
 	n, ok := s.loadNode(w, r)
@@ -180,27 +211,16 @@ func (s *Server) handleNodeShellOpen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if v.NeedsPass {
-		key := clientIP(r) + "|shell|" + strconv.FormatInt(sess.UserID, 10)
-		if wait := s.throttle.blocked(key); wait > 0 {
-			fail(http.StatusTooManyRequests, "Too many wrong passwords. Try again in "+wait.Round(time.Minute).String()+".")
+		if status, msg := s.checkPasswordAgain(r, sess, "a node shell"); msg != "" {
+			fail(status, msg)
 			return
 		}
-		if !s.verifyOwnPassword(r, sess, r.PostFormValue("password")) {
-			s.throttle.fail(key)
-			s.log.Warn("wrong password for a node shell", "node", n.ID, "ip", clientIP(r))
-			fail(http.StatusUnauthorized, "Wrong password.")
-			return
-		}
-		s.throttle.reset(key)
 	}
 	actor, _ := store.ActorFrom(r.Context())
 	tok := randomToken(24)
 	s.shells.mu.Lock()
 	if s.shells.tickets == nil {
-		s.shells.tickets, s.shells.reauth = map[string]shellTicket{}, map[string]time.Time{}
-	}
-	if v.NeedsPass {
-		s.shells.reauth[sess.IDHash] = time.Now()
+		s.shells.tickets = map[string]shellTicket{}
 	}
 	for k, t := range s.shells.tickets {
 		if time.Now().After(t.exp) {

@@ -92,7 +92,7 @@ func templateSchema() map[string]any {
 							"target": map[string]any{"type": "string", "description": "absolute path in the container"}, "read_only": boolean}}},
 					"networks":   strs,
 					"env":        map[string]any{"type": "array", "items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"key", "value"}, "properties": map[string]any{"scope": map[string]any{"type": "string", "enum": []string{compose.ScopeAll, compose.ScopeDev, compose.ScopeProd}}, "key": str, "value": str}}},
-					"env_file":   map[string]any{"type": "boolean", "description": "read the app directory's .env (secrets set by hand on the node)"},
+					"env_file":   map[string]any{"type": "boolean", "description": "read the app directory's .env (secrets an administrator sets on the project's .env tab)"},
 					"database":   map[string]any{"type": "boolean", "description": "use the managed database (needs postgres)"},
 					"depends_on": strs,
 					"memory_mb":  integer,
@@ -108,7 +108,7 @@ func (t *templateSession) Tools() []llm.Tool {
 		Name: proposeTemplateTool,
 		Description: "Propose a new container template for this project: the complete list of services, volumes, networks and the managed database its app runs with on the nodes " +
 			"(it replaces the current template as a whole). Copperforge validates it and stores it as a proposal; an administrator accepts or rejects it on the project's Docker tab, " +
-			"and nothing changes before that. Privileged mode, host networking, devices and host paths cannot be expressed; secrets belong in the app directory's .env on the node, never in env.",
+			"and nothing changes before that. Privileged mode, host networking, devices and host paths cannot be expressed; secrets belong in the app's .env (the project's .env tab, which only administrators see), never in env.",
 		Properties: map[string]any{
 			"summary":  map[string]any{"type": "string", "description": "why this template: what changes and what for (shown to the administrator)"},
 			"template": templateSchema(),

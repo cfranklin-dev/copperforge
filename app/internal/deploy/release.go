@@ -92,8 +92,11 @@ func sameComposeFiles(data []byte, files compose.Files) (bool, error) {
 
 // withComposeFiles returns the archive with compose.Dir replaced by a
 // fresh folder holding only the compiled files: whatever the commit has
-// there (other files, a symlink in place of the folder) is dropped.
-func withComposeFiles(data []byte, files compose.Files, when time.Time) ([]byte, error) {
+// there (other files, a symlink in place of the folder) is dropped. env,
+// unless nil, is the app's .env (issue #183): it travels as EnvStaged,
+// because the agent puts the previous release's .env over the new one's,
+// and the deploy script moves it into place.
+func withComposeFiles(data []byte, files compose.Files, env *string, when time.Time) ([]byte, error) {
 	zr, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
 		return nil, err
@@ -124,9 +127,17 @@ func withComposeFiles(data []byte, files compose.Files, when time.Time) ([]byte,
 	if err := tw.WriteHeader(&tar.Header{Name: compose.Dir + "/", Typeflag: tar.TypeDir, Mode: 0o755, ModTime: when, Format: tar.FormatPAX}); err != nil {
 		return nil, err
 	}
-	for _, name := range []string{compose.BaseFile, compose.DevFile, compose.ProdFile} {
-		body := add[name]
-		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: 0o644, Size: int64(len(body)), ModTime: when, Format: tar.FormatPAX}); err != nil {
+	names := []string{compose.BaseFile, compose.DevFile, compose.ProdFile}
+	if env != nil {
+		add[EnvStaged] = *env
+		names = append(names, EnvStaged)
+	}
+	for _, name := range names {
+		body, mode := add[name], int64(0o644)
+		if name == EnvStaged {
+			mode = 0o600
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Mode: mode, Size: int64(len(body)), ModTime: when, Format: tar.FormatPAX}); err != nil {
 			return nil, err
 		}
 		if _, err := tw.Write([]byte(body)); err != nil {

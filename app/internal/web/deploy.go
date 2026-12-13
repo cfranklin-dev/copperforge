@@ -587,7 +587,7 @@ func deployFromForm(f formData, p store.Project, cfg store.DeployConfig) store.D
 	case !nodeproto.ValidAppDir(dir):
 		f.Errors["deploy_dir"] = "Use lowercase letters, digits, dots, dashes and underscores (at most 63), starting with a letter or digit."
 	case deploy.ReservedAppDir(dir):
-		f.Errors["deploy_dir"] = "Names starting with " + store.TestDirPrefix + " are kept for test containers."
+		f.Errors["deploy_dir"] = "Names starting with " + store.TestDirPrefix + " or " + store.EnvDirPrefix + " are kept for test containers and .env changes."
 	default:
 		c.DeployDir = dir
 	}

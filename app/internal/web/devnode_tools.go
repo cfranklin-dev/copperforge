@@ -128,7 +128,7 @@ func (s *Server) devNodeSession(ctx context.Context, projectID int64) *devNodeSe
 		sess.container = compose.Resource(sess.dir, name)
 	}
 	sec, _ := s.store.DeploySecrets(ctx, projectID)
-	sess.secrets = []string{sec.APIToken, sec.PrivateKey}
+	sess.secrets = sec.All()
 	sess.checks = s.deployer.NodeChecks(cfg.DevNodeID, deploy.AppPath(sess.dir), sess.secrets, maxNodeChecks)
 	return sess
 }

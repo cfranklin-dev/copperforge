@@ -59,6 +59,8 @@ case "$1" in
         printf 'PGDMP fake dump \001\002\003 of the app\n'
         exit 0 ;;
     esac ;;
+  compose)
+    case "$*" in *" up "*) if [ -e "$st/fail-up" ]; then echo "compose: bad file" >&2; exit 1; fi ;; esac ;;
 esac
 exit 0
 `

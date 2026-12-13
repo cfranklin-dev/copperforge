@@ -218,6 +218,7 @@ func (c DeployConfig) IsCloud() bool {
 type DeploySecrets struct {
 	PrivateKey string
 	APIToken   string
+	Env        []string // secret values of the saved .env files (issue #183)
 }
 
 func defaultDeployConfig(projectID int64) DeployConfig {
@@ -260,11 +261,15 @@ func (s *Store) DeploySecrets(ctx context.Context, projectID int64) (DeploySecre
 	var sec DeploySecrets
 	err := s.db.R.QueryRowContext(ctx, `SELECT ssh_private_key, api_token FROM project_deployments WHERE project_id = ?`, projectID).
 		Scan(&sec.PrivateKey, &sec.APIToken)
-	if errors.Is(err, sql.ErrNoRows) {
-		return sec, nil
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return sec, err
 	}
+	sec.Env, err = s.envSecrets(ctx, projectID)
 	return sec, err
 }
+
+// All lists the secrets for scrubbing.
+func (d DeploySecrets) All() []string { return append([]string{d.APIToken, d.PrivateKey}, d.Env...) }
 
 // upsertDeploy writes columns of a project's row, creating it with the
 // defaults first. A missing project is ErrNotFound.
@@ -701,12 +706,22 @@ func (s *Store) ProjectDeploymentUsage(ctx context.Context, projectID int64) ([]
 // ~coppersmith/apps (issue #165); no deployment may use such a name.
 const TestDirPrefix = "cftest."
 
+// EnvDirPrefix starts the names of the directories a changed .env travels
+// through (issue #183); no deployment may use such a name.
+const EnvDirPrefix = "cfenv."
+
+// ReservedAppDir reports whether an app directory name is kept for
+// Copperforge's own directories.
+func ReservedAppDir(dir string) bool {
+	return strings.HasPrefix(dir, TestDirPrefix) || strings.HasPrefix(dir, EnvDirPrefix)
+}
+
 // AppDirName is the directory under ~coppersmith/apps a project deploys to
 // on a node (issue #126): the saved deploy directory when it is a valid
-// name (and not a test directory's), else one derived from the project
+// name (and not a reserved one), else one derived from the project
 // name (which has no dots, so it never is one).
 func AppDirName(deployDir, projectName string) string {
-	if nodeproto.ValidAppDir(deployDir) && !strings.HasPrefix(deployDir, TestDirPrefix) {
+	if nodeproto.ValidAppDir(deployDir) && !ReservedAppDir(deployDir) {
 		return deployDir
 	}
 	var b strings.Builder
@@ -913,7 +928,7 @@ func (s *Store) DeploymentNote(ctx context.Context, projectID int64) string {
 		}
 		b.WriteString("\n")
 	}
-	fmt.Fprintf(&b, "Environment variables: dev and prod are separate deployments with their own addresses and variable sets (the template's dev and prod values above, each node's own .env). Every container also gets %s (dev or prod), %s (the environment's main address) and %s (every address's host, comma-separated), set at each deployment. Never hard-code a hostname, URL, origin or allowed-hosts list; read them from these variables. Test against dev, and give every new per-environment setting a value for both dev and prod.\n",
+	fmt.Fprintf(&b, "Environment variables: dev and prod are separate deployments with their own addresses and variable sets (the template's dev and prod values above, each environment's own .env, which an administrator edits on the project's .env tab). Every container also gets %s (dev or prod), %s (the environment's main address) and %s (every address's host, comma-separated), set at each deployment. Never hard-code a hostname, URL, origin or allowed-hosts list; read them from these variables. Test against dev, and give every new per-environment setting a value for both dev and prod.\n",
 		compose.EnvNameVar, compose.PublicURLVar, compose.HostnamesVar)
 	return strings.TrimSpace(b.String())
 }

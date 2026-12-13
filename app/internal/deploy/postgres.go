@@ -199,6 +199,10 @@ db_up() {
     fi
     sleep 1
   done
+  db_env
+}
+# db_env writes the app's environment from its .env and the password ($pw).
+db_env() {
   (umask 077 && {
     if [ -f .env ] && [ ! -L .env ]; then
       grep -Ev '^[[:space:]]*(` + strings.Join(DBEnvNames, "|") + `)[[:space:]]*(=|$)' .env || true

@@ -121,8 +121,9 @@ check_ports() {
 // (db_check) and started after it (db_up), and the services that use it
 // read ~/postgres/<dir>/app.env through COPPERFORGE_DB_ENV; without it, a
 // database container left from before is stopped. Volumes are never
-// removed.
-var NodeComposeCommand = composePrelude + dbPrelude() + `if [ -n "$major" ]; then
+// removed. A .env in the release (placeEnv, issue #183) replaces the
+// node's first.
+var NodeComposeCommand = composePrelude + dbPrelude() + placeEnv + `if [ -n "$major" ]; then
   export ` + compose.DBEnvVar + `="$state/app.env"
 fi
 dc config -q

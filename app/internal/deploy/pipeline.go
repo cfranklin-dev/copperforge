@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"copperforge/internal/compose"
+	"copperforge/internal/dotenv"
 	"copperforge/internal/engine"
 	"copperforge/internal/gitrepo"
 	"copperforge/internal/llm"
@@ -113,7 +114,10 @@ func (l *logBuf) startSaver() (stop func()) {
 }
 
 func (l *logBuf) Write(p []byte) (int, error) {
-	text := Scrub(string(p), l.secrets...)
+	l.mu.Lock()
+	secrets := l.secrets
+	l.mu.Unlock()
+	text := Scrub(string(p), secrets...)
 	l.mu.Lock()
 	switch {
 	case l.full:
@@ -144,6 +148,13 @@ func (l *logBuf) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// hide adds secrets to scrub from what is written from now on.
+func (l *logBuf) hide(secrets []string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.secrets = append(l.secrets[:len(l.secrets):len(l.secrets)], secrets...)
+}
+
 func (l *logBuf) Printf(format string, args ...any) {
 	_, _ = fmt.Fprintf(l, format+"\n", args...)
 }
@@ -165,7 +176,7 @@ func (p *Pipeline) Run(ctx context.Context, id int64) {
 		return
 	}
 	sec, _ := p.Store.DeploySecrets(wctx, d.ProjectID)
-	log := &logBuf{id: id, broker: p.Broker, secrets: []string{sec.APIToken, sec.PrivateKey}, saved: time.Now(),
+	log := &logBuf{id: id, broker: p.Broker, secrets: sec.All(), saved: time.Now(),
 		save: func(s string) { _ = p.Store.SaveDeploymentLog(wctx, id, s) }}
 	p.Broker.StartLive(id, LogStep)
 	stopSaver := log.startSaver()
@@ -370,7 +381,20 @@ func (p *Pipeline) run(ctx context.Context, d store.Deployment, sec store.Deploy
 	case !same:
 		log.Printf("The compose files in %s differ from the container template (edited by hand, merged in, or compiled by an older Copperforge): the release carries the files compiled from the template instead; Recompile on the Docker tab brings the branch in step", d.Short())
 	}
-	if data, err = withComposeFiles(data, files, time.Now()); err != nil {
+	// The .env saved in Copperforge (issue #183), this environment's only;
+	// without one, the node keeps the file made there by hand.
+	envFile, err := p.Store.GetEnvFile(ctx, d.ProjectID, d.Env)
+	managed := err == nil
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return failed("load the %s .env: %v", d.Env, err)
+	}
+	var envContent *string
+	if managed {
+		envContent = &envFile.Content
+		log.hide(dotenv.Secrets(envFile.Content))
+		log.Printf("The release carries the %s .env saved on the project's .env tab", d.Env)
+	}
+	if data, err = withComposeFiles(data, files, envContent, time.Now()); err != nil {
 		return failed("add the compose files to the release: %v", err)
 	}
 	rel, release := p.Nodes.OfferRelease(d.ID, nodeID, data)
@@ -405,6 +429,11 @@ func (p *Pipeline) run(ctx context.Context, d store.Deployment, sec store.Deploy
 	case done.Exit != 0 || done.Error != "":
 		return failed("the deployment on the node failed (exit %d)%s", done.Exit, errSuffix(done.Error))
 	}
+	if managed {
+		if err := p.Store.MarkEnvApplied(context.WithoutCancel(ctx), d.ProjectID, d.Env, envFile.Version, nodeID); err != nil {
+			p.Log.Warn("deployment: mark the .env applied", "deployment", d.ID, "err", err)
+		}
+	}
 
 	if !p.phase(ctx, d.ID, store.DeployVerifying, node.Name) {
 		return canceled()
@@ -420,7 +449,7 @@ func (p *Pipeline) run(ctx context.Context, d store.Deployment, sec store.Deploy
 	}
 	log.Printf("Release marker matches %s", d.Short())
 	if u := cfg.HealthFor(d.Env); u != "" {
-		if err := p.health(ctx, u, log); err != nil {
+		if err := p.health(ctx, u, log.Printf); err != nil {
 			return failed("health check: %v", err)
 		}
 	}
@@ -525,18 +554,18 @@ func policyText(blockOn string) string {
 }
 
 // health GETs url until it answers 2xx or VerifyWait passes.
-func (p *Pipeline) health(ctx context.Context, url string, log *logBuf) error {
+func (p *Pipeline) health(ctx context.Context, url string, logf func(string, ...any)) error {
 	deadline := time.Now().Add(p.wait(p.VerifyWait, 2*time.Minute))
 	for {
 		err := p.healthOnce(ctx, url)
 		if err == nil {
-			log.Printf("Health check %s answered OK", url)
+			logf("Health check %s answered OK", url)
 			return nil
 		}
 		if ctx.Err() != nil || time.Now().After(deadline) {
 			return err
 		}
-		log.Printf("Health check not passing yet (%v); retrying", err)
+		logf("Health check not passing yet (%v); retrying", err)
 		if err := p.sleep(ctx); err != nil {
 			return err
 		}

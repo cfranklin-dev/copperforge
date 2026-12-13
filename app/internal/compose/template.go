@@ -105,7 +105,7 @@ type Service struct {
 	Mounts     []Mount  `json:"mounts,omitempty"`
 	Networks   []string `json:"networks,omitempty"` // none = the project's default network
 	Env        []EnvVar `json:"env,omitempty"`
-	EnvFile    bool     `json:"env_file,omitempty"` // the app directory's .env (made by hand on the node)
+	EnvFile    bool     `json:"env_file,omitempty"` // the app directory's .env (the .env tab, issue #183)
 	Database   bool     `json:"database,omitempty"` // joins the managed database with its variables
 	DependsOn  []string `json:"depends_on,omitempty"`
 	MemoryMB   int      `json:"memory_mb,omitempty"` // 0 = no limit

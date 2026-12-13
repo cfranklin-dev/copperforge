@@ -50,8 +50,8 @@ const (
 )
 
 // ReservedAppDir reports whether an app directory name belongs to test
-// containers, so a deployment may not use it.
-func ReservedAppDir(dir string) bool { return strings.HasPrefix(dir, TestDirPrefix) }
+// containers or .env changes, so a deployment may not use it.
+func ReservedAppDir(dir string) bool { return store.ReservedAppDir(dir) }
 
 // TestBlockedNets are the destinations a test container cannot reach:
 // private, carrier-grade NAT, loopback, link-local, "this network",

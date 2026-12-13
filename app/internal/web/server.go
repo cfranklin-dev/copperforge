@@ -88,6 +88,8 @@ type Server struct {
 	dbLocks projectLocks // a project's deployments vs its nightly database backups (issue #127)
 	dbDumps dbDumpJobs   // database dumps made for download (issue #127)
 
+	envApplies envApplies // .env changes being applied to running apps (issue #183)
+
 	ownPushes ownPushes // commits automatic sync pushed, to recognise their webhook echoes (issue #141)
 
 	nodeBuilder *nodes.Builder // coppersmith agent builds (issue #126)
@@ -261,6 +263,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /projects/{id}/docker/storage", s.unlessReconciling(s.handleDockerStorage))
 	s.mux.HandleFunc("POST /projects/{id}/docker/compile", s.unlessReconciling(s.handleDockerCompile))
 	s.mux.HandleFunc("POST /projects/{id}/docker/proposals/{pid}/{action}", s.unlessReconciling(s.handleDockerProposal))
+	s.mux.HandleFunc("GET /projects/{id}/env", s.handleProjectEnv) // .env files (issue #183)
+	s.mux.HandleFunc("POST /projects/{id}/env/{env}", s.handleEnvText)
+	s.mux.HandleFunc("POST /projects/{id}/env/{env}/vars", s.handleEnvSet)
+	s.mux.HandleFunc("POST /projects/{id}/env/{env}/vars/delete", s.handleEnvDelete)
+	s.mux.HandleFunc("POST /projects/{id}/env/{env}/reveal", s.handleEnvReveal)
+	s.mux.HandleFunc("POST /projects/{id}/env/{env}/import", s.handleEnvImport)
+	s.mux.HandleFunc("POST /projects/{id}/env/{env}/apply", s.unlessReconciling(s.handleEnvApply))
 	s.mux.HandleFunc("GET /projects/{id}/deploy", s.handleProjectDeploy)
 	s.mux.HandleFunc("POST /projects/{id}/deploy", s.handleDeploySave)
 	s.mux.HandleFunc("POST /projects/{id}/deploy/promote", s.unlessReconciling(s.handleDeployPromote))

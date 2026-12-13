@@ -9,7 +9,7 @@
     {{if $t.Has}}<span class="badge">{{len $t.Spec.Services}} service(s)</span>{{end}}
     {{with $t.PendingCount}}<span class="badge s-awaiting_approval">{{.}} proposal(s) waiting</span>{{end}}
   </div>
-  <p class="small muted">Compiled to compose files on <code>{{$p.DefaultBranch}}</code>; runs rootless in <code>~/apps/{{$t.Dir}}</code>. Secrets go in that directory's <code>.env</code> on the node, never here.</p>
+  <p class="small muted">Compiled to compose files on <code>{{$p.DefaultBranch}}</code>; runs rootless in <code>~/apps/{{$t.Dir}}</code>. Secrets go on the <a href="/projects/{{$p.ID}}/env">.env tab</a>, never here.</p>
   {{with $t.Error}}<div class="alert error small">{{.}}</div>{{end}}
   {{if $t.Has}}
   {{if $t.Drift}}<div class="alert warn small">The compose files on <code>{{$p.DefaultBranch}}</code> differ from the template; deployments use the template. <strong>Recompile</strong> below to bring the branch in step.</div>
@@ -148,7 +148,7 @@
       {{end}}
       </tbody>
     </table></div>
-    <label class="checkbox"><input type="checkbox" name="env_file" {{if $f.Get "env_file"}}checked{{end}}> <span>Read the app directory's <code>.env</code> (made by hand on the node)</span></label>
+    <label class="checkbox"><input type="checkbox" name="env_file" {{if $f.Get "env_file"}}checked{{end}}> <span>Read the app's <code>.env</code> (the .env tab)</span></label>
     {{if $t.Spec.Postgres}}<label class="checkbox"><input type="checkbox" name="database" {{if $f.Get "database"}}checked{{end}}> <span>Uses the managed database (its variables, with the <code>.env</code>)</span></label>{{end}}
     {{with $t.Spec.Networks}}<fieldset class="stack"><legend>Networks <span class="hint">(none ticked = the project's default network)</span></legend>
       {{range .}}<label class="checkbox"><input type="checkbox" name="networks" value="{{.Name}}" {{if $t.HasValue "networks" .Name}}checked{{end}}> <span>{{.Name}}{{if .Internal}} (internal){{end}}</span></label>{{end}}

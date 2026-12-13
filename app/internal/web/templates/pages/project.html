@@ -37,6 +37,7 @@
 {{else if eq $d.Tab "docs"}}{{template "project-tab-docs" .}}
 {{else if eq $d.Tab "branches"}}{{template "project-tab-branches" .}}
 {{else if eq $d.Tab "docker"}}{{template "project-tab-docker" .}}
+{{else if eq $d.Tab "env"}}{{template "project-tab-env" .}}
 {{else if eq $d.Tab "deploy"}}{{template "project-tab-deploy" .}}
 {{else if eq $d.Tab "cost"}}{{template "project-tab-cost" .}}
 {{else if eq $d.Tab "git"}}<div class="two-col">{{template "repo-panel" (dict "Data" $d.Repo)}}{{template "sync-panel" (dict "Data" $d.Sync)}}</div>
