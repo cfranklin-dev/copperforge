@@ -51,6 +51,7 @@
 </form>
 {{else if eq $v.State "merged"}}<p class="small">The branch has been merged into the default branch since; nothing is left to resolve.</p>
 {{else if eq $v.State "clean"}}<p class="small">The branch merges without conflicts now. Merge it from the <a href="/projects/{{$v.Run.ProjectID}}/branches">Branches</a> tab.</p>
+{{else if eq $v.State "wizard"}}<p class="small">This branch cannot be merged or resolved here: {{$v.Error}}.</p>
 {{else if eq $v.State "busy"}}<p class="small muted">The repository is busy with another operation. Close and reopen this in a moment.</p>
 {{else if eq $v.State "missing"}}<p class="small muted">The run's branch no longer exists.</p>
 {{else}}<div class="alert error small">Could not read the conflict: {{$v.Error}}</div>{{end}}

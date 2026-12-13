@@ -19,6 +19,7 @@ type branchRow struct {
 	gitrepo.BranchInfo
 	Run       *store.Run
 	RunActive bool
+	Wizard    string // why only an import or reconcile page may merge it ("" = it may be merged here)
 }
 
 // branchesTab is the Branches tab's data.
@@ -43,6 +44,7 @@ func (s *Server) handleProjectBranches(w http.ResponseWriter, r *http.Request) {
 		bt.Error = err.Error()
 	}
 	bt.List = list
+	locked := s.store.ImportLocked(r.Context(), d.Project.ID)
 	for _, b := range list.Unmerged {
 		if b.RecordsOnly && !bt.ShowAll {
 			bt.Hidden++
@@ -52,6 +54,7 @@ func (s *Server) handleProjectBranches(w http.ResponseWriter, r *http.Request) {
 		if b.RunID > 0 {
 			if run, err := s.store.GetRun(r.Context(), b.RunID); err == nil && run.ProjectID == d.Project.ID {
 				row.Run, row.RunActive = &run, run.Active()
+				row.Wizard = wizardBranch(run, locked)
 			}
 		}
 		bt.Rows = append(bt.Rows, row)
@@ -64,6 +67,49 @@ func (s *Server) handleProjectBranches(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.renderProjectTab(w, r, d)
+}
+
+// wizardBranch says why the branch of an import or reconcile run is not
+// merged from the Branches tab ("" for any other run). Those branches are
+// merged only by their wizard, once verified. One that is still unmerged
+// when the project is unlocked was superseded by a later attempt or
+// discarded, and merging it would put its older files back over the accepted
+// ones (issue #193).
+func wizardBranch(run store.Run, locked bool) string {
+	what := ""
+	switch run.Trigger {
+	case store.TriggerImport:
+		what = "import"
+	case store.TriggerReconcile:
+		what = "reconcile"
+	default:
+		return ""
+	}
+	if locked {
+		return "merged from the " + what + " page"
+	}
+	return "superseded " + what + " attempt"
+}
+
+// refuseWizardBranch answers a merge or resolve request for a run branch
+// that only an import or reconcile page may merge, and reports whether it
+// did.
+func (s *Server) refuseWizardBranch(w http.ResponseWriter, r *http.Request, projectID int64, branch string) bool {
+	var runID int64
+	if _, err := fmt.Sscanf(branch, "agentflow/run-%d", &runID); err != nil || runID <= 0 {
+		return false
+	}
+	run, err := s.store.GetRun(r.Context(), runID)
+	if err != nil || run.ProjectID != projectID {
+		return false
+	}
+	why := wizardBranch(run, s.store.ImportLocked(r.Context(), projectID))
+	if why == "" {
+		return false
+	}
+	s.setFlash(w, r, "error", fmt.Sprintf("%s was not merged: %s (run #%d). Merging it here could undo what was accepted.", branch, why, runID))
+	s.redirect(w, r, "/projects/"+itoa64(projectID)+"/branches")
+	return true
 }
 
 // postedBranch validates the branch named in a merge request.
@@ -101,6 +147,9 @@ func (s *Server) handleBranchMerge(w http.ResponseWriter, r *http.Request) {
 	branch, ok := postedBranch(r)
 	if !ok {
 		s.errorPage(w, r, http.StatusUnprocessableEntity, "Only Copperforge branches (agentflow/…) can be merged.")
+		return
+	}
+	if s.refuseWizardBranch(w, r, p.ID, branch) {
 		return
 	}
 	// A running run may still commit to its branch; merge it once it ends.

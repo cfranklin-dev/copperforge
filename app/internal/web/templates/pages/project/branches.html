@@ -27,6 +27,7 @@
       <td class="num" title="Changed files outside .agentflow/">{{if .RecordsOnly}}<span class="muted" title="Only Copperforge run records">records only</span>{{else}}{{.Files}}{{end}}</td>
       <td class="num">
         {{if .RunActive}}<span class="muted small">run still active</span>
+        {{else if .Wizard}}<span class="muted small">{{.Wizard}}</span>
         {{else}}<div class="actions">
         <form method="post" action="/projects/{{$p.ID}}/branches/merge"
           hx-confirm="Merge {{.Name}} ({{.Ahead}} commit(s)) into {{$l.Target}}?{{if and $l.Remote (not $p.AutoSync)}} Nothing is pushed.{{else if $l.Remote}} Automatic sync then pushes it.{{end}}">

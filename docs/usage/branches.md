@@ -41,6 +41,8 @@ A workflow can merge its own branch with a [merge step](workflows.md#merge-steps
 
 ### Resolving a merge conflict
 
+The branch of an [import or reconcile](importing.md) run has neither button: its wizard merges the accepted one. A branch left over from an earlier or discarded attempt is marked *superseded*, because merging it would put its older files back.
+
 When a merge is refused because both sides changed the same files, **Resolve…** (next to **Merge** on the **Branches** tab, or **Show the conflict and resolve…** on a run whose merge step failed) hands the conflict to Copperforge's built-in merge resolver:
 
 - Opening a run whose merge step hit a conflict shows a popup with the reason, what the default branch did since the branch started, and each side's diff of every conflicting file.

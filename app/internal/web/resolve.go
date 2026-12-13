@@ -80,6 +80,11 @@ func (s *Server) handleBranchResolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	back := "/projects/" + itoa64(p.ID) + "/branches"
+	if s.store.ImportLocked(ctx, p.ID) { // as for Merge: only the import page merges
+		s.setFlash(w, r, "error", "The project is still being imported: merge from the import page once the rework is verified.")
+		s.redirect(w, r, importURL(p.ID))
+		return
+	}
 	if r.PostFormValue("confirm") != "yes" {
 		s.errorPage(w, r, http.StatusBadRequest, "Resolving needs confirmation: use the Resolve button.")
 		return
@@ -87,6 +92,9 @@ func (s *Server) handleBranchResolve(w http.ResponseWriter, r *http.Request) {
 	branch, ok := postedBranch(r)
 	if !ok {
 		s.errorPage(w, r, http.StatusUnprocessableEntity, "Only Copperforge branches (agentflow/…) can be resolved.")
+		return
+	}
+	if s.refuseWizardBranch(w, r, p.ID, branch) {
 		return
 	}
 	fail := func(kind, msg string) {
@@ -226,8 +234,8 @@ type conflictView struct {
 	Branch string
 	Reason string // the merge step's error
 	Report gitrepo.ConflictReport
-	State  string // "conflict", "merged", "clean", "busy", "missing" or "error"
-	Error  string
+	State  string // "conflict", "merged", "clean", "busy", "missing", "wizard" or "error"
+	Error  string // or why only an import or reconcile page may merge it ("wizard")
 }
 
 // mergeConflictStep returns the run's merge step that failed on a conflict.
@@ -262,6 +270,11 @@ func (s *Server) handleRunConflict(w http.ResponseWriter, r *http.Request) {
 	v := conflictView{Run: run, Branch: gitrepo.RunBranch(run.ID)}
 	if st, ok := mergeConflictStep(steps); ok {
 		v.Reason = st.Error
+	}
+	if why := wizardBranch(run, s.store.ImportLocked(r.Context(), run.ProjectID)); why != "" { // issue #193
+		v.State, v.Error = "wizard", why
+		s.fragment(w, r, http.StatusOK, "run", "merge-conflict", v)
+		return
 	}
 	v.Report, err = s.repos.Conflicts(r.Context(), run.ProjectID, v.Branch)
 	switch {

@@ -1028,7 +1028,13 @@ func (m *mcpTools) listBranches(ctx context.Context, in projectArgs) mcp.Result 
 	open := []obj{}
 	for _, b := range bl.Unmerged {
 		if !b.RecordsOnly {
-			open = append(open, obj{"name": b.Name, "commit": b.Commit, "subject": b.Subject, "at": mcpTime(&b.When), "commits_ahead": b.Ahead, "files_changed": b.Files})
+			row := obj{"name": b.Name, "commit": b.Commit, "subject": b.Subject, "at": mcpTime(&b.When), "commits_ahead": b.Ahead, "files_changed": b.Files}
+			if run, err := m.s.store.GetRun(ctx, b.RunID); err == nil && run.ProjectID == p.ID {
+				if why := wizardBranch(run, m.s.store.ImportLocked(ctx, p.ID)); why != "" {
+					row["cannot_merge"] = why // issue #193
+				}
+			}
+			open = append(open, row)
 		}
 	}
 	return mcpJSON(obj{"dev": dev, "recent_dev_commits": recent, "unmerged": open,
