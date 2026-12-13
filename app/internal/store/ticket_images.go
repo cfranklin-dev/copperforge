@@ -121,6 +121,20 @@ func (s *Store) ListTicketImages(ctx context.Context, ticketID int64) ([]TicketI
 	return out, rows.Err()
 }
 
+// RunTicketID returns the ticket that started a run, or for a sub-workflow
+// run the one that started its parent; 0 = none. The child's own ticket_id
+// stays empty, so ticket work, commits and costs count once.
+func (s *Store) RunTicketID(ctx context.Context, run Run) (int64, error) {
+	if run.TicketID > 0 || run.ParentRunID <= 0 {
+		return run.TicketID, nil
+	}
+	parent, err := s.GetRun(ctx, run.ParentRunID)
+	if err != nil {
+		return 0, err
+	}
+	return parent.TicketID, nil
+}
+
 // CountTicketImages returns how many images a ticket has.
 func (s *Store) CountTicketImages(ctx context.Context, ticketID int64) (int, error) {
 	var n int

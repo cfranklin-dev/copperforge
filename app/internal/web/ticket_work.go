@@ -56,7 +56,7 @@ func ticketPhase(w store.TicketWork) string {
 		return "Getting started"
 	case name == repotools.ListFiles || name == repotools.ReadFile || name == repotools.SearchFiles || forge.IsTool(name):
 		return "Reading the code"
-	case name == repotools.WriteFile || name == repotools.DeleteFile || name == downloadTool:
+	case name == repotools.WriteFile || name == repotools.DeleteFile || name == downloadTool || name == saveImageTool:
 		return "Editing files"
 	case name == engine.TicketImageTool:
 		return "Looking at your images"

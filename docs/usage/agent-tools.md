@@ -60,6 +60,14 @@ The Coder and the app builder can download files such as images, fonts or vendor
 - Every attempt, failed ones included, is logged on the run and in Activity with its full URL. Check these when an agent works on untrusted input such as tickets: a misled agent could put project data in a URL.
 - Other agents, read-only steps, the docs writer, the merge resolver, the importer and the chat never get the tool. A proxy configured for the container is not used for downloads.
 
+## Ticket images
+
+In a run started by a ticket with images, every agent step can look at them with `view_ticket_image`. Steps of the Coder with read & write access can also add one to the repository with `save_ticket_image`, for example a logo the ticket asks to use.
+
+- The image is staged unchanged, like the agent's other changes, and shows on the run page with its size. Each save is logged on the run.
+- The file name must end in the image's own type (`.png`, `.jpg` or `.jpeg`, `.gif`, `.webp`). At most 20 saves per step.
+- The Coder is told to save an image only when the ticket asks for it to be part of the app, never screenshots of a problem. The built-in quick workflows commit and merge without an approval, so a saved image can reach the deployed app. If you want to check first, map the ticket type to an edited clone with an approval gate.
+
 ## Test containers
 
 Test containers let an agent build and test its changes. They are **off by default**: tick *Let agent steps with dev node tools run commands in test containers on the dev node* under the project's **Deployment settings** (Deploy tab). With it on, every agent step with dev node tools in that project gets `test_container_run`, ticket-triggered workflows included. The agent's commands are free-form and **not reviewed**, so turn it on only for projects whose workflows you trust with that.

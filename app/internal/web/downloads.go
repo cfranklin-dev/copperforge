@@ -13,7 +13,6 @@ import (
 	"copperforge/internal/llm"
 	"copperforge/internal/profile"
 	"copperforge/internal/prompt"
-	"copperforge/internal/seed"
 	"copperforge/internal/store"
 )
 
@@ -31,8 +30,8 @@ const (
 	maxStepDownloadBytes = 40 << 20
 )
 
-// stepTools implements engine.StepTools: a step's template proposals and
-// downloads.
+// stepTools implements engine.StepTools: a step's template proposals,
+// downloads and saved ticket images.
 type stepTools struct{ s *Server }
 
 // Open implements engine.StepTools.
@@ -42,6 +41,9 @@ func (t stepTools) Open(ctx context.Context, run store.Run, st store.RunStep) en
 		all = append(all, tp)
 	}
 	if d := t.s.openDownloads(ctx, run, st); d != nil {
+		all = append(all, d)
+	}
+	if d := t.s.openImageSaves(ctx, run, st); d != nil {
 		all = append(all, d)
 	}
 	if len(all) == 0 {
@@ -111,12 +113,7 @@ func mayDownload(st store.RunStep) bool {
 	if p, ok := profile.Lookup(profile.Build); ok && st.AgentName == p.Name {
 		return true
 	}
-	for _, a := range seed.BuiltinAgents() {
-		if a.Builtin == store.BuiltinCoder {
-			return st.AgentName == a.Name
-		}
-	}
-	return false
+	return isCoder(st)
 }
 
 // openDownloads returns the step's download tool, or nil when the project

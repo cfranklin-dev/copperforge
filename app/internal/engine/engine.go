@@ -701,7 +701,7 @@ func (e *Engine) runStep(ctx context.Context, log *slog.Logger, run store.Run, s
 		tp = e.opts.StepTools.Open(ctx, run, st)
 	}
 
-	images := e.ticketImageCount(ctx, run)
+	ticketID, images := e.ticketImages(ctx, run)
 
 	// Spend caps (issue #92): refuse to start a step whose estimate would
 	// break a cap; the tool loop below stops between turns once one is hit.
@@ -836,7 +836,7 @@ func (e *Engine) runStep(ctx context.Context, log *slog.Logger, run store.Run, s
 				}
 				return inner(ctx, call)
 			}
-			out := e.viewTicketImage(ctx, run.TicketID, call)
+			out := e.viewTicketImage(ctx, ticketID, call)
 			if out.Summary != "" {
 				record(out.Summary)
 			}
