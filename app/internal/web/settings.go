@@ -61,6 +61,8 @@ type settingsData struct {
 
 	Notify notifyView // issue #91
 
+	TechPrefs techPrefsView // issue #184
+
 	Deployments bool // issue #111
 
 	Cloudflare cloudflareSettingsView // issue #142
@@ -92,6 +94,11 @@ func (s *Server) settingsData(ctx context.Context) (settingsData, error) {
 	if d.Theme, err = s.themePicker(ctx); err != nil {
 		return d, err
 	}
+	tech, err := s.store.TechPrefs(ctx)
+	if err != nil {
+		return d, err
+	}
+	d.TechPrefs = newTechPrefsView(tech, nil, nil, false)
 	d.Cloudflare = s.cloudflareSettingsView(ctx)
 	fv, err := s.forgejoSettingsView(ctx)
 	if err != nil {

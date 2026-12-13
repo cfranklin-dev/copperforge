@@ -8,7 +8,8 @@ import "strings"
 // when the rendered user prompt already contains it (a template that uses
 // {{.Project.Context}}), so the context is never sent twice. A project that
 // deploys to nodes also gets its settings in <deployment> tags (issue
-// #126), which the base prompt's section on nodes refers to. With MadeIn set
+// #126), which the base prompt's section on nodes refers to. The
+// administrator's tech preferences (issue #184) come next. With MadeIn set
 // it ends with the footer instruction (issue #189).
 func WithProjectContext(system string, p Project, rendered string) string {
 	ctx := strings.TrimSpace(p.Context)
@@ -16,7 +17,8 @@ func WithProjectContext(system string, p Project, rendered string) string {
 		ctx = ""
 	}
 	dep := strings.TrimSpace(p.Deployment)
-	if ctx == "" && dep == "" && !p.MadeIn {
+	tech := strings.TrimSpace(p.TechPrefs)
+	if ctx == "" && dep == "" && tech == "" && !p.MadeIn {
 		return system
 	}
 	var b strings.Builder
@@ -40,14 +42,31 @@ func WithProjectContext(system string, p Project, rendered string) string {
 		b.WriteString(dep)
 		b.WriteString("\n</deployment>")
 	}
-	if p.MadeIn {
+	if tech != "" {
 		if ctx != "" || dep != "" {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(techIntro)
+		b.WriteString("\n<tech_preferences>\n")
+		b.WriteString(tech)
+		b.WriteString("\n</tech_preferences>")
+	}
+	if p.MadeIn {
+		if ctx != "" || dep != "" || tech != "" {
 			b.WriteString("\n\n")
 		}
 		b.WriteString(MadeInNote)
 	}
 	return b.String()
 }
+
+// techIntro says what the administrator's tech preferences (issue #184)
+// replace and what they never change.
+const techIntro = "The administrator's tech preferences follow. Use them for new applications and for new, self-contained parts of this project: " +
+	"where they name something, it replaces the default stack, dependencies, styling, fonts and project layout given earlier in these instructions; what they leave open keeps those defaults. " +
+	"Code that already exists keeps its language, framework, styling and layout: when you change or extend it, follow what is there, and never migrate or restructure it towards these preferences unless the task asks for that. " +
+	"What the task itself or the project context explicitly asks for wins over them. " +
+	"They never change the Docker, deployment, security and secrets rules; apply those in the preferred language and framework."
 
 // MadeInURL is where the "Made in Copperforge" footer links to (issue #189).
 const MadeInURL = "https://github.com/cfranklin-dev/copperforge"

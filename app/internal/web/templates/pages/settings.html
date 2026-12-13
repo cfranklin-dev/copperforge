@@ -57,6 +57,17 @@
   <div class="actions"><button type="submit">Save balance</button></div>
 </form>
 
+<form class="card stack" method="post" action="/settings/tech" id="tech">
+  <div class="card-head">
+    <h2>Tech preferences</h2>
+    {{if .Data.TechPrefs.Set}}<span class="badge s-succeeded">set</span>{{else}}<span class="badge s-canceled">Copperforge's defaults</span>{{end}}
+  </div>
+  <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+  <p class="small muted">What agents use for new apps and new code, instead of Copperforge's default stack. Existing code keeps its own stack. Each project can replace single fields on its edit page.</p>
+  {{template "tech-prefs-fields" .Data.TechPrefs}}
+  <div class="actions"><button type="submit">Save tech preferences</button></div>
+</form>
+
 <form class="card stack" method="post" action="/settings/deployments" id="deployments">
   <div class="card-head">
     <h2>Deployments</h2>

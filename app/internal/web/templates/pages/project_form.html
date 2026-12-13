@@ -48,6 +48,13 @@
     <span>Let the Coder and the app builder download files from the internet <span class="hint">— any public https address; files are staged like their other changes and every download is logged</span></span></label>
   <label class="checkbox"><input type="checkbox" name="made_in_off" {{if eq ($f.Get "made_in_off") "on"}}checked{{end}}>
     <span>Leave out the "Made in Copperforge" footer <span class="hint">— otherwise agents keep a small footer line linking to Copperforge on the web app's pages</span></span></label>
+  <details id="tech" {{if or $x.Tech.Set $x.Tech.Error}}open{{end}}>
+    <summary>Tech preferences</summary>
+    <div class="stack">
+      <p class="hint">What agents use for this project's new code. A blank field uses the one in <a href="/settings#tech">Settings</a>, shown in grey.</p>
+      {{template "tech-prefs-fields" $x.Tech}}
+    </div>
+  </details>
   <div>
     <label for="description">Description</label>
     <textarea id="description" name="description" maxlength="2000">{{$f.Get "description"}}</textarea>

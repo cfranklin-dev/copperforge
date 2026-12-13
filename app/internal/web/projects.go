@@ -21,6 +21,7 @@ import (
 type projectFormExtra struct {
 	ID       int64
 	TokenSet bool
+	Tech     techPrefsView // issue #184
 }
 
 func projectValues(p store.Project) url.Values {
@@ -41,7 +42,13 @@ func checkbox(b bool) string {
 }
 
 func (s *Server) handleProjectNew(w http.ResponseWriter, r *http.Request) {
-	f := formData{Values: url.Values{"default_branch": {"main"}, "git_push": {"on"}}, Errors: formErrors{}, Extra: projectFormExtra{}}
+	tech, err := s.store.TechPrefs(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	f := formData{Values: url.Values{"default_branch": {"main"}, "git_push": {"on"}}, Errors: formErrors{},
+		Extra: projectFormExtra{Tech: newTechPrefsView(nil, tech, nil, true)}}
 	s.page(w, r, http.StatusOK, "project_form", "projects", "New project", f)
 }
 
@@ -56,7 +63,18 @@ func (s *Server) handleProjectEdit(w http.ResponseWriter, r *http.Request) {
 		s.storeError(w, r, err)
 		return
 	}
-	f := formData{Values: projectValues(p), Errors: formErrors{}, Extra: projectFormExtra{ID: p.ID, TokenSet: p.GitTokenSet}}
+	tech, err := s.store.TechPrefs(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	own, err := s.store.ProjectTechPrefs(r.Context(), id)
+	if err != nil {
+		s.storeError(w, r, err)
+		return
+	}
+	f := formData{Values: projectValues(p), Errors: formErrors{},
+		Extra: projectFormExtra{ID: p.ID, TokenSet: p.GitTokenSet, Tech: newTechPrefsView(own, tech, nil, true)}}
 	s.page(w, r, http.StatusOK, "project_form", "projects", "Edit "+p.Name, f)
 }
 
@@ -139,6 +157,13 @@ func (s *Server) handleProjectSave(w http.ResponseWriter, r *http.Request) {
 		hadMadeIn = !old.NoMadeIn
 		p.ID = id
 	}
+	prefs, hasPrefs := techPrefsFromForm(f) // issue #184
+	tech, err := s.store.TechPrefs(r.Context())
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	extra.Tech = newTechPrefsView(prefs, tech, f.Errors, true)
 	f.Extra = extra
 	title := "New project"
 	if id > 0 {
@@ -149,7 +174,6 @@ func (s *Server) handleProjectSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var err error
 	if id > 0 {
 		err = s.store.UpdateProject(r.Context(), p)
 	} else {
@@ -172,6 +196,12 @@ func (s *Server) handleProjectSave(w http.ResponseWriter, r *http.Request) {
 		s.seedProjectWorkflows(r.Context(), id)
 	}
 	_ = s.store.AddProjectEvent(r.Context(), id, "info", "project.saved", "Project \""+p.Name+"\" saved")
+	if hasPrefs {
+		if err := s.store.SetProjectTechPrefs(r.Context(), id, prefs); err != nil {
+			s.serverError(w, r, err)
+			return
+		}
+	}
 	// Issue #189: an explicit opt-out, so a post without the box (import,
 	// chat, scripts) keeps the default: the footer on.
 	madeIn := !f.checked("made_in_off")

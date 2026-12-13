@@ -151,7 +151,8 @@ func (s *Server) workflowEstimate(ctx context.Context, wf store.Workflow, input 
 		Input: input,
 		Project: prompt.Project{Name: project.Name, RepoURL: project.RepoURL, DefaultBranch: project.DefaultBranch,
 			Description: project.Description, Context: project.Context, Deployment: s.store.DeploymentNote(ctx, project.ID),
-			MadeIn: !project.NoMadeIn}, // issue #189
+			TechPrefs: s.store.TechPrefsNote(ctx, project.ID), // issue #184
+			MadeIn:    !project.NoMadeIn},                     // issue #189
 		Steps: map[string]string{},
 		Vars:  resolved,
 	}

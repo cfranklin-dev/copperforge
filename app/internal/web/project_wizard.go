@@ -410,11 +410,12 @@ func planPrompt(w wizardFields, plan *projectPlan, answers string) string {
 }
 
 // planRequest builds the planner's request: base prompt, instructions;
-// there is no project yet, so no project context.
+// there is no project yet, so no project context, only the instance's tech
+// preferences (issue #184).
 func (s *Server) planRequest(ctx context.Context, userTurn string) llm.Request {
 	return llm.Request{
 		Model:        llm.Lookup(s.catalog(ctx), planModel),
-		System:       prompt.SystemFor("core", planInstructions, false),
+		System:       prompt.WithProjectContext(prompt.SystemFor("core", planInstructions, false), prompt.Project{TechPrefs: s.store.TechPrefsNote(ctx, 0)}, ""),
 		SystemPrefix: prompt.CachePrefix("core", false),
 		Prompt:       userTurn,
 		Effort:       planEffort,

@@ -47,7 +47,7 @@ Every application ships with all of these, and every later change keeps them acc
 
 ## 3. Default stack
 
-Use this stack unless the user explicitly asks for something else. If a requirement truly cannot be met with it, explain why before you deviate.
+Use this stack unless the user explicitly asks for something else or `<tech_preferences>` at the end of these instructions name something else. Where they do, they also replace the matching parts of §2, §5 and §8. If a requirement truly cannot be met with it, explain why before you deviate.
 
 | Layer | Choice | Notes |
 |---|---|---|
@@ -102,7 +102,7 @@ Every page must be usable on phones (from 360px wide), tablets, laptops, and lar
 - Interactive controls are at least 44px tall on touch screens. Form inputs use a font size of at least 16px so mobile browsers do not zoom on focus.
 
 ### 5.3 Fonts
-Always use exactly these three families, vendored as `woff2` variable fonts in `static/fonts/` with their OFL license file. Never load fonts from a CDN.
+Unless `<tech_preferences>` name other fonts, always use exactly these three families, vendored as `woff2` variable fonts in `static/fonts/` with their OFL license file. Never load fonts from a CDN.
 
 | Family | Use |
 |---|---|

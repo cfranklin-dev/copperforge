@@ -40,6 +40,10 @@ type Project struct {
 	// project's web app (issue #189; on unless the project opts out).
 	// WithProjectContext adds the instruction.
 	MadeIn bool
+	// TechPrefs are the administrator's tech preferences that apply to the
+	// project (issue #184, store.TechPrefsNote); set for the calls that
+	// write or plan code.
+	TechPrefs string
 }
 
 // Data is the template input for one step.

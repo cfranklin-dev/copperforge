@@ -1,0 +1,21 @@
+{{/* Tech preference fields (issue #184), in Settings and the project form.
+     Data: a techPrefsView. */}}
+{{define "tech-prefs-fields"}}{{$own := .Own}}
+<div class="form-grid">
+{{range .Fields}}{{if not .Long}}
+  <div>
+    <label for="tp_{{.Key}}">{{.Label}}</label>
+    <input id="tp_{{.Key}}" name="tp_{{.Key}}" type="text" value="{{.Value}}" maxlength="{{.Max}}" placeholder="{{if and $own .Global}}{{.Global}}{{else}}e.g. {{.Example}}{{end}}">
+    {{template "field-error" .Error}}
+  </div>
+{{end}}{{end}}
+</div>
+{{range .Fields}}{{if .Long}}
+<div>
+  <label for="tp_{{.Key}}">{{.Label}}</label>
+  <textarea id="tp_{{.Key}}" name="tp_{{.Key}}" rows="3" maxlength="{{.Max}}" placeholder="{{if and $own .Global}}{{.Global}}{{else}}e.g. {{.Example}}{{end}}">
+{{.Value}}</textarea>
+  {{template "field-error" .Error}}
+</div>
+{{end}}{{end}}
+{{end}}

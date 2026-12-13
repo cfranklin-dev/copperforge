@@ -498,3 +498,16 @@ func TestSkipBasePrompt(t *testing.T) {
 		t.Fatalf("base prompt missing after re-enabling: %.200q", c.System)
 	}
 }
+
+// TestTechPrefs: steps get the tech preferences (issue #184).
+func TestTechPrefs(t *testing.T) {
+	h := newHarness(t, []store.Step{{Name: "A", PromptTemplate: "Do X"}})
+	if err := h.store.SetSetting(context.Background(), store.SettingTechPrefs, `{"language":"Go"}`); err != nil {
+		t.Fatal(err)
+	}
+	h.start()
+	h.waitStatus(h.enqueue("x"), store.RunSucceeded)
+	if c := h.fake.Calls()[0]; !strings.Contains(c.System, "<tech_preferences>\n- Language: Go\n</tech_preferences>") {
+		t.Fatalf("system %q", c.System)
+	}
+}

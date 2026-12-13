@@ -430,6 +430,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /settings", s.handleSettings)
 	s.mux.HandleFunc("POST /settings", s.handleSettingsSave)
 	s.mux.HandleFunc("POST /settings/test", s.handleSettingsTest)
+	s.mux.HandleFunc("POST /settings/tech", s.handleTechPrefsSave) // issue #184
 	s.mux.HandleFunc("POST /settings/balance", s.handleBalanceSave)
 	s.mux.HandleFunc("GET /settings/update", s.handleUpdateStatus) // issue #129
 	s.mux.HandleFunc("POST /settings/update/check", s.handleUpdateCheck)

@@ -58,3 +58,15 @@ func TestWithMadeIn(t *testing.T) {
 		t.Fatalf("off: %q", got)
 	}
 }
+
+// TestWithTechPrefs (issue #184): after the deployment, before the footer,
+// and alone when there is nothing else.
+func TestWithTechPrefs(t *testing.T) {
+	p := Project{Name: "Shop", Deployment: "static site.", TechPrefs: "- Language: Go", MadeIn: true}
+	if got := WithProjectContext("Be terse.", p, ""); !strings.Contains(got, "</deployment>\n\n"+techIntro+"\n<tech_preferences>\n- Language: Go\n</tech_preferences>\n\n"+MadeInNote) {
+		t.Fatalf("got %q", got)
+	}
+	if got := WithProjectContext("Be terse.", Project{TechPrefs: "- Language: Go"}, ""); !strings.HasPrefix(got, "Be terse.\n\n"+techIntro) {
+		t.Fatalf("alone: %q", got)
+	}
+}
