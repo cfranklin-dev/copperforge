@@ -56,6 +56,11 @@ func TestDevParkedWhenSameAsProd(t *testing.T) {
 		}
 	}
 	deployDev()
+	// Issue #192: the event names the environment.
+	waitUntil(t, "the dev deployment's event", func() bool {
+		k := eventKinds(t, e, pid)
+		return strings.Contains(k, " to dev succeeded") && !strings.Contains(k, " to production succeeded")
+	})
 	parked := func(want bool) {
 		t.Helper()
 		for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(10 * time.Millisecond) {
@@ -83,6 +88,9 @@ func TestDevParkedWhenSameAsProd(t *testing.T) {
 	if d := e.waitDeployment(deploymentIDFrom(rec.Header().Get("Location"))); d.Status != store.DeploySucceeded {
 		t.Fatalf("prod deployment: %+v", d)
 	}
+	waitUntil(t, "the prod deployment's event", func() bool {
+		return strings.Contains(eventKinds(t, e, pid), " to production succeeded")
+	})
 	parked(true)
 	if stops() != 1 {
 		t.Fatalf("stop execs: %d", stops())

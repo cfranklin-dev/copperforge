@@ -197,12 +197,19 @@ func (p *Pipeline) Run(ctx context.Context, id int64) {
 	case err != nil:
 		p.Log.Error("deployment: finish", "deployment", id, "err", err)
 	default:
-		level, text := "info", fmt.Sprintf("Deployment #%d of %s to production succeeded", id, d.Short())
+		where := "production"
+		if d.Env == store.EnvDev {
+			where = "dev"
+		}
+		what := fmt.Sprintf("Deployment #%d of %s to %s", id, d.Short(), where)
+		level, text := "info", what+" succeeded"
 		switch status {
 		case store.DeployBlocked:
-			level, text = "warn", fmt.Sprintf("Deployment #%d of %s was blocked: %s", id, d.Short(), msg)
+			level, text = "warn", what+" was blocked: "+msg
 		case store.DeployFailed:
-			level, text = "error", fmt.Sprintf("Deployment #%d of %s failed: %s", id, d.Short(), msg)
+			level, text = "error", what+" failed: "+msg
+		case store.DeployCanceled:
+			level, text = "warn", what+" was canceled"
 		}
 		_ = p.Store.AddProjectEvent(wctx, d.ProjectID, level, "deploy."+status, text)
 	}
