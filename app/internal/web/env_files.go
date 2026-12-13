@@ -26,6 +26,13 @@ import (
 type envTab struct {
 	Panels   []envPanel
 	NoReader bool // containers are set up, but no service reads the .env
+
+	// The form made from .env.example (issue #185, env_example.go).
+	Example       envExample
+	Undocumented  []string // suggested variables the example files miss
+	Autofill      *autofillState
+	AutofillModel string
+	CanAutofill   bool
 }
 
 // envVar is a listed variable.
@@ -47,6 +54,8 @@ type envPanel struct {
 	Applying  bool
 	ApplyErr  string // the last attempt's failure
 	NeedsPass bool
+	Missing   []envField // documented variables to fill in
+	Saved     []envField // and the ones that have a value
 	// Set when a form comes back or the values are shown.
 	Reveal       bool
 	Text         string
@@ -113,12 +122,14 @@ func (s *Server) renderEnvTab(w http.ResponseWriter, r *http.Request, d projectD
 			}
 		}
 	}
+	s.loadEnvExample(ctx, d.Project, cfg, &d.Env)
 	for _, e := range []string{store.EnvProd, store.EnvDev} {
 		p, err := s.envPanel(r, d.Project, cfg, e)
 		if err != nil {
 			s.serverError(w, r, err)
 			return
 		}
+		fillEnvForm(&p, d.Env.Example)
 		if e == env && change != nil {
 			change(&p)
 		}

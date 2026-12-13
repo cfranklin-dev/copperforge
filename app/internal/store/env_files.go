@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"time"
 
 	"copperforge/internal/dotenv"
@@ -97,4 +98,22 @@ func (s *Store) envSecrets(ctx context.Context, projectID int64) ([]string, erro
 		out = append(out, dotenv.Secrets(content)...)
 	}
 	return out, rows.Err()
+}
+
+// SwapEnvExampleNames saves the variable names of the project's example
+// .env files and returns the ones saved before (issue #185).
+func (s *Store) SwapEnvExampleNames(ctx context.Context, projectID int64, names []string) ([]string, error) {
+	var old string
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		if err := tx.QueryRowContext(ctx, `SELECT env_example_names FROM projects WHERE id = ?`, projectID).Scan(&old); err != nil {
+			return mapErr(err)
+		}
+		now := strings.Join(names, " ")
+		if now == old {
+			return nil
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE projects SET env_example_names = ? WHERE id = ?`, now, projectID)
+		return err
+	})
+	return strings.Fields(old), err
 }

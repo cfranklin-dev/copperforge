@@ -107,3 +107,23 @@ func autofillFailure(ctx context.Context, res llm.Result, err error, timeout tim
 	}
 	return ""
 }
+
+// peek returns a project's job and keeps it.
+func (a *autofillJobs[T]) peek(id int64) (job autofillJob[T], ok bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	j := a.jobs[id]
+	if j == nil {
+		return autofillJob[T]{}, false
+	}
+	return *j, true
+}
+
+// drop forgets a project's finished job.
+func (a *autofillJobs[T]) drop(id int64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if j := a.jobs[id]; j != nil && j.done {
+		delete(a.jobs, id)
+	}
+}

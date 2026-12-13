@@ -131,6 +131,7 @@ func (s *Server) autoPushAfterMerge(ctx context.Context, projectID int64) string
 			what := "commits pulled from the remote (" + shortSHA(pulled.After) + ")"
 			s.refreshContextAfterMerge(bg, projectID, what)
 			s.docsAfterMerge(bg, projectID, what, "")
+			s.envAfterMerge(bg, projectID)
 			s.devAfterMerge(bg, projectID)
 		}
 	}()
@@ -145,6 +146,7 @@ func (s *Server) afterDevPull(ctx context.Context, projectID int64, commit strin
 	what := "commits pulled from the remote (" + shortSHA(commit) + ")"
 	s.refreshContextAfterMerge(ctx, projectID, what)
 	s.docsAfterMerge(ctx, projectID, what, "")
+	s.envAfterMerge(ctx, projectID)
 	if _, err := s.devDeployAs(ctx, projectID, store.TriggerPull); err != nil &&
 		!errors.Is(err, store.ErrConflict) && !errors.Is(err, errDeployNodeUnset) {
 		_ = s.store.AddProjectEvent(ctx, projectID, "warn", "deploy.dev_failed", "The dev deployment of the pulled commits could not start: "+err.Error())

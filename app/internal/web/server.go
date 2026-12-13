@@ -76,6 +76,7 @@ type Server struct {
 	runner agentBuilder // the runner service, which builds the node agent (issues #97, #126); nil = not configured
 
 	deployAutofills autofillJobs[analyze.DeploySuggestion] // deployment settings autofills (issue #115)
+	envAutofills    autofillJobs[analyze.EnvSuggestion]    // .env autofills (issue #185)
 
 	summarizing sync.Map // commit summaries in progress, "<project>:<sha>" (issue #107)
 
@@ -269,6 +270,10 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /projects/{id}/docker/proposals/{pid}/{action}", s.unlessReconciling(s.handleDockerProposal))
 	s.mux.HandleFunc("GET /projects/{id}/env", s.handleProjectEnv) // .env files (issue #183)
 	s.mux.HandleFunc("POST /projects/{id}/env/{env}", s.handleEnvText)
+	s.mux.HandleFunc("GET /projects/{id}/env/autofill", s.handleEnvAutofillPoll) // issue #185
+	s.mux.HandleFunc("POST /projects/{id}/env/autofill", s.handleEnvAutofill)
+	s.mux.HandleFunc("POST /projects/{id}/env/autofill/discard", s.handleEnvAutofillDiscard)
+	s.mux.HandleFunc("POST /projects/{id}/env/{env}/form", s.handleEnvForm)
 	s.mux.HandleFunc("POST /projects/{id}/env/{env}/vars", s.handleEnvSet)
 	s.mux.HandleFunc("POST /projects/{id}/env/{env}/vars/delete", s.handleEnvDelete)
 	s.mux.HandleFunc("POST /projects/{id}/env/{env}/reveal", s.handleEnvReveal)

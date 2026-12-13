@@ -113,9 +113,16 @@ func DeployPrompt(p Project, imp gitrepo.Imported, target, currentDir string) st
 	}
 	fmt.Fprintf(&b, "Deployment target: %s\nApp directory now: %s\n</project>\n\n", targetText(target), currentDir)
 
-	fmt.Fprintf(&b, "<file_listing files=\"%d\"", imp.TreeTotal)
+	writeMaterial(&b, imp)
+	return strings.TrimRight(b.String(), "\n") + "\n"
+}
+
+// writeMaterial writes what the autofills read of a repository: its file
+// listing, documentation and build files.
+func writeMaterial(b *strings.Builder, imp gitrepo.Imported) {
+	fmt.Fprintf(b, "<file_listing files=\"%d\"", imp.TreeTotal)
 	if len(imp.Tree) < imp.TreeTotal {
-		fmt.Fprintf(&b, " shown=\"%d\"", len(imp.Tree))
+		fmt.Fprintf(b, " shown=\"%d\"", len(imp.Tree))
 	}
 	b.WriteString(">\n")
 	for _, path := range imp.Tree {
@@ -124,17 +131,16 @@ func DeployPrompt(p Project, imp gitrepo.Imported, target, currentDir string) st
 	}
 	b.WriteString("</file_listing>\n\n")
 	if imp.Context != "" {
-		fmt.Fprintf(&b, "<documentation>\n%s\n</documentation>\n\n", strings.TrimSpace(imp.Context))
+		fmt.Fprintf(b, "<documentation>\n%s\n</documentation>\n\n", strings.TrimSpace(imp.Context))
 	} else {
 		b.WriteString("<documentation>No README, AGENTS.md, CLAUDE.md or CONTRIBUTING.md was found.</documentation>\n\n")
 	}
 	if imp.Manifests != "" {
-		fmt.Fprintf(&b, "<build_files>\n%s\n</build_files>\n\n", imp.Manifests)
+		fmt.Fprintf(b, "<build_files>\n%s\n</build_files>\n\n", imp.Manifests)
 	}
 	if imp.BuildFiles != "" {
-		fmt.Fprintf(&b, "<more_build_files>\n%s\n</more_build_files>\n", imp.BuildFiles)
+		fmt.Fprintf(b, "<more_build_files>\n%s\n</more_build_files>\n", imp.BuildFiles)
 	}
-	return strings.TrimRight(b.String(), "\n") + "\n"
 }
 
 func targetText(string) string {

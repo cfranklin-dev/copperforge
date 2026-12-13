@@ -24,8 +24,9 @@ import (
 // renderMarkdown.
 
 // afterMerge runs everything a change of the project's default branch
-// starts: the context refresh (issue #78), a docs run (issue #105), the dev
-// deployment (issue #126) and, with automatic sync, the push (issue #141).
+// starts: the context refresh (issue #78), a docs run (issue #105), the look
+// for new .env variables (issue #185), the dev deployment (issue #126) and,
+// with automatic sync, the push (issue #141).
 // branch is the merged branch ("" when there is none, e.g. a revert) and
 // what describes the change for notes and logs. It returns a note for the
 // step output or flash, and never fails the merge.
@@ -42,6 +43,9 @@ func (s *Server) afterMerge(ctx context.Context, projectID int64, what, branch s
 		notes = append(notes, note)
 	}
 	if note := s.docsAfterMerge(ctx, projectID, what, branch); note != "" {
+		notes = append(notes, note)
+	}
+	if note := s.envAfterMerge(ctx, projectID); note != "" { // issue #185
 		notes = append(notes, note)
 	}
 	if note := s.devAfterMerge(ctx, projectID); note != "" { // issue #126
