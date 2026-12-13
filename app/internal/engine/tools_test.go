@@ -117,6 +117,57 @@ func TestStepRequestLimitFails(t *testing.T) {
 	}
 }
 
+// TestRetryKeepsStagedChanges checks that a retried step keeps what its
+// failed attempt staged and that only the sent prompt says so.
+func TestRetryKeepsStagedChanges(t *testing.T) {
+	h := newHarness(t, []store.Step{{Name: "Write", PromptTemplate: "write", RepoAccess: store.RepoWrite}})
+	h.engine.opts.Workspaces = &fakeWorkspaces{ws: &fakeWS{files: map[string]string{}}}
+	ctx := context.Background()
+	var mu sync.Mutex
+	var runID, stepID int64
+	attempt := 0
+	h.fake.Respond = func(context.Context, llm.Request) (llm.Result, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if attempt++; attempt == 1 {
+			_ = h.store.AddRunChange(ctx, runID, stepID, "a.go", "package a\n", false)
+			_ = h.store.AddRunChange(ctx, runID, stepID, "old.go", "", true)
+			return llm.Result{Text: "half"}, llm.ErrToolTurns
+		}
+		return llm.Result{Text: "done", FinalText: "done", ToolCalls: 1, StopReason: "end_turn"}, nil
+	}
+	mu.Lock()
+	runID = h.enqueue("x")
+	stepID = h.steps(runID)[0].ID
+	mu.Unlock()
+	h.start()
+	h.waitStatus(runID, store.RunFailed)
+	if err := h.engine.Retry(ctx, runID); err != nil {
+		t.Fatal(err)
+	}
+	h.waitStatus(runID, store.RunSucceeded)
+
+	calls := h.fake.Calls()
+	if len(calls) != 2 || calls[0].Prompt != "write" {
+		t.Fatalf("%d calls, first prompt %q", len(calls), calls[0].Prompt)
+	}
+	for _, want := range []string{"write\n\n<earlier_attempt>", "- a.go (written)", "- old.go (deleted)"} {
+		if !strings.Contains(calls[1].Prompt, want) {
+			t.Errorf("retry prompt lacks %q: %q", want, calls[1].Prompt)
+		}
+	}
+	st := h.steps(runID)[0]
+	if st.Prompt != "write" {
+		t.Errorf("stored prompt %q", st.Prompt)
+	}
+	if !strings.Contains(st.Passed(), "- a.go (written)") {
+		t.Errorf("passed result lacks the kept file: %q", st.Passed())
+	}
+	if pend, _ := h.store.PendingChanges(ctx, runID); len(pend) != 2 || pend[0].Content != "package a\n" {
+		t.Errorf("pending %+v", pend)
+	}
+}
+
 // TestRepoToolsInSteps checks that steps get the tools of their access
 // level, that tool calls reach the workspace and that steps without access
 // get none (issue #23).

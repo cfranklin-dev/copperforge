@@ -27,7 +27,7 @@ The run page then:
 | **Approve & continue** | Run is *awaiting approval* | Runs the gated step |
 | **Reject** | Run is *awaiting approval* | Stops the run, with an optional reason |
 | **Cancel run** | Queued, running or paused | Aborts the current API request; remaining steps are canceled |
-| **Retry** | Failed or canceled | Re-runs from the first step that did not succeed; earlier outputs and approvals are kept |
+| **Retry** | Failed or canceled | Re-runs from the first step that did not succeed; earlier outputs and approvals are kept, and so are that step's uncommitted repository changes |
 | **Rerun from here** | A step of a finished top-level run whose earlier steps all succeeded or were skipped by their condition, and include no commit, merge or close-ticket step that ran | Opens a form to edit this step's rendered prompt (or render its template again) and the run's variables, then starts a **new run** from this step |
 | **Save to repository / Save again** | Finished, not saved or saving failed | Commits the run to its branch again (never pushes) |
 | **Push to remote…** | Finished and saved, not pushed, project allows pushing | After you confirm, pushes the run's branch to the remote |

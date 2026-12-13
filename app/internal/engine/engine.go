@@ -644,7 +644,7 @@ func StepRequest(st store.RunStep, model llm.Model, rendered string, project pro
 const LongMaxToolTurns = 120
 
 // requestLimitAdvice ends the error of a step that ran out of requests.
-const requestLimitAdvice = ". Retry starts the step over and discards its uncommitted changes; if it stops here again, give it a smaller task or split the work over several steps"
+const requestLimitAdvice = ". Retry runs the step again and keeps its uncommitted changes; if it stops here again, give it a smaller task or split the work over several steps"
 
 // ToolTaskBudget is the task budget of a tool-using step (issue #59): the
 // tokens the model may generate and read in tool results over the whole
@@ -676,6 +676,10 @@ func (e *Engine) runStep(ctx context.Context, log *slog.Logger, run store.Run, s
 			return fail(store.StepFailed, "prompt template: "+err.Error(), "", llm.Result{})
 		}
 	}
+	// What the model gets: the rendered prompt, plus the files an earlier
+	// attempt staged. The note is not stored with the step, because a rerun
+	// can reuse the stored prompt and does not have those files.
+	sent := rendered + e.earlierAttempt(ctx, log, run, st)
 	model := llm.Lookup(e.opts.Catalog(ctx), st.Model)
 	fallbacks := e.opts.Fallbacks(ctx)
 	// Where the wait before a step's first output goes (issue #156).
@@ -707,7 +711,7 @@ func (e *Engine) runStep(ctx context.Context, log *slog.Logger, run store.Run, s
 	timing.setup = time.Since(begin)
 	if spend.active() {
 		t0 := time.Now()
-		est := e.estimateStep(ctx, st, model, rendered, data.Project, dn, tp, fallbacks, images)
+		est := e.estimateStep(ctx, st, model, sent, data.Project, dn, tp, fallbacks, images)
 		timing.count = time.Since(t0)
 		if msg := spend.exceeded(est, true); msg != "" {
 			_ = e.store.AddEvent(bg, run.ID, "warn", "run.budget", fmt.Sprintf("Run #%d stopped before step %q: %s", run.ID, st.Name, msg))
@@ -766,7 +770,7 @@ func (e *Engine) runStep(ctx context.Context, log *slog.Logger, run store.Run, s
 		}
 	}
 
-	req := StepRequest(st, model, rendered, data.Project, nil, dn, tp, fallbacks, images)
+	req := StepRequest(st, model, sent, data.Project, nil, dn, tp, fallbacks, images)
 	if st.RepoAccess != "" {
 		if e.opts.Workspaces == nil {
 			return fail(store.StepFailed, "repository tools are not available", "", llm.Result{})
@@ -782,7 +786,7 @@ func (e *Engine) runStep(ctx context.Context, log *slog.Logger, run store.Run, s
 		}
 		write := st.RepoAccess == store.RepoWrite
 		fc := e.forge(ctx, log, run.ProjectID)
-		req = StepRequest(st, model, rendered, data.Project, fc, dn, tp, fallbacks, images)
+		req = StepRequest(st, model, sent, data.Project, fc, dn, tp, fallbacks, images)
 		// Progress notes between tool calls (models with ProgressUpdates)
 		// carry the "[action]" line, or are a summary in themselves.
 		req.OnProgress = func(text string) {
@@ -984,9 +988,18 @@ func (e *Engine) passedResult(ctx context.Context, run store.Run, st store.RunSt
 	if err != nil {
 		return out
 	}
+	if files := stagedBy(changes, st.ID); files != "" {
+		out += "\n\nFiles staged by this step (read them with the repository tools):" + files
+	}
+	return out
+}
+
+// stagedBy lists the pending changes step stepID made, one "- path (verb)"
+// line each, or "".
+func stagedBy(changes []store.RunChange, stepID int64) string {
 	var b strings.Builder
 	for _, c := range changes {
-		if c.RunStepID != st.ID {
+		if c.RunStepID != stepID {
 			continue
 		}
 		verb := "written"
@@ -995,10 +1008,26 @@ func (e *Engine) passedResult(ctx context.Context, run store.Run, st store.RunSt
 		}
 		fmt.Fprintf(&b, "\n- %s (%s)", c.Path, verb)
 	}
-	if b.Len() > 0 {
-		out += "\n\nFiles staged by this step (read them with the repository tools):" + b.String()
+	return b.String()
+}
+
+// earlierAttempt is the note for a step that runs again after a retry or a
+// restart while changes of its earlier attempt are still pending, or "".
+func (e *Engine) earlierAttempt(ctx context.Context, log *slog.Logger, run store.Run, st store.RunStep) string {
+	if st.RepoAccess != store.RepoWrite {
+		return ""
 	}
-	return out
+	changes, err := e.store.PendingChanges(ctx, run.ID)
+	if err != nil {
+		log.Warn("list the earlier attempt's changes", "step", st.Name, "err", err)
+		return ""
+	}
+	files := stagedBy(changes, st.ID)
+	if files == "" {
+		return ""
+	}
+	return "\n\n<earlier_attempt>\nAn earlier attempt at this step stopped before it finished. Its changes are still staged, and the repository tools already show them:" + files +
+		"\nThey may be incomplete or wrong. Read them, keep what is right, fix or undo the rest, and continue from there instead of starting over.\n</earlier_attempt>"
 }
 
 // runCommit executes a commit step: it renders the commit message and

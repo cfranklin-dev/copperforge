@@ -798,7 +798,7 @@ func (m *mcpTools) runTools() []mcp.Tool {
 				return m.post(ctx, "/runs/"+itoa64(in.RunID)+"/reject", url.Values{"reason": {in.Reason}})
 			}),
 		mcpTool("cancel_run", "Cancel a run", "Cancel a queued, running or waiting run.", runID, need, mcpShared, post("cancel", nil)),
-		mcpTool("retry_run", "Retry a run", "Queue a failed or canceled run again from its first unfinished step.", runID, need, mcpWrite, post("retry", nil)),
+		mcpTool("retry_run", "Retry a run", "Queue a failed or canceled run again from its first unfinished step, keeping that step's uncommitted changes.", runID, need, mcpWrite, post("retry", nil)),
 		mcpTool("push_run", "Push a run's branch", "Push a finished run's branch to the project's remote.", runID, need, mcpOutside, post("push", confirmYes)),
 	}
 }

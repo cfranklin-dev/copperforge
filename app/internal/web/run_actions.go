@@ -76,7 +76,7 @@ func (s *Server) handleRunReject(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRunRetry(w http.ResponseWriter, r *http.Request) {
 	s.runAction(w, r, func(id int64) (string, error) {
-		return "Run re-queued from its first unfinished step.", s.engine.Retry(r.Context(), id)
+		return "Run re-queued from its first unfinished step. Uncommitted changes are kept.", s.engine.Retry(r.Context(), id)
 	}, true)
 }
 

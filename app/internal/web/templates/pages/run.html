@@ -75,7 +75,7 @@
           hx-confirm="Cancel run #{{$run.ID}}? A step in progress is aborted.">Cancel run</button>
         {{else if and (or (eq $run.Status "failed") (eq $run.Status "canceled")) (not $run.ParentRunID)}}
         <button class="small" type="button" hx-post="/runs/{{$run.ID}}/retry"
-          title="Re-run from the first step that did not succeed">Retry</button>
+          title="Re-run from the first step that did not succeed, keeping its uncommitted changes">Retry</button>
         {{end}}
       </div>
     </div>

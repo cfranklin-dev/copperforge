@@ -106,7 +106,7 @@ func TestClaimPrefersApprovedRun(t *testing.T) {
 }
 
 // Repository changes (issue #23): latest write per path wins, and a step
-// that starts again discards its own uncommitted changes.
+// that starts again keeps its own uncommitted changes.
 func TestRunChanges(t *testing.T) {
 	ctx := context.Background()
 	s := newTestStore(t)
@@ -133,12 +133,12 @@ func TestRunChanges(t *testing.T) {
 	if err != nil || len(pend) != 2 || pend[0].Content != "v2" || pend[0].StepName != "Two" || !pend[1].Deleted {
 		t.Fatalf("pending = %+v %v", pend, err)
 	}
-	// Step Two restarts: its changes go, step One's come back.
+	// Step Two starts again after a restart or retry: its changes stay.
 	if err := s.StartRunStep(ctx, two, "p"); err != nil {
 		t.Fatal(err)
 	}
 	pend, _ = s.PendingChanges(ctx, runID)
-	if len(pend) != 2 || pend[0].Content != "v1" || pend[1].Deleted {
+	if len(pend) != 2 || pend[0].Content != "v2" || pend[0].RunStepID != two || !pend[1].Deleted {
 		t.Fatalf("after restart = %+v", pend)
 	}
 }

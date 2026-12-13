@@ -606,16 +606,12 @@ func (s *Store) RequeueInterrupted(ctx context.Context) (int64, error) {
 
 // StartRunStep marks a step running with its rendered prompt. Uncommitted
 // repository changes from an earlier attempt of the step (before a restart
-// or retry) are discarded, so the step starts from a clean slate.
+// or retry) stay pending, so the step continues from them; the engine tells
+// the agent about them.
 func (s *Store) StartRunStep(ctx context.Context, stepID int64, prompt string) error {
-	return s.tx(ctx, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM run_changes WHERE run_step_id = ? AND commit_hash = ''`, stepID); err != nil {
-			return err
-		}
-		_, err := tx.ExecContext(ctx, `UPDATE run_steps SET status = ?, prompt = ?, output = '', error = '', stop_reason = '',
-			actions = '', last_tool = '', started_at = ?, finished_at = NULL WHERE id = ?`, StepRunning, prompt, s.now(), stepID)
-		return err
-	})
+	_, err := s.db.W.ExecContext(ctx, `UPDATE run_steps SET status = ?, prompt = ?, output = '', error = '', stop_reason = '',
+		actions = '', last_tool = '', started_at = ?, finished_at = NULL WHERE id = ?`, StepRunning, prompt, s.now(), stepID)
+	return err
 }
 
 // SetRunStepBatch records the Message Batches API batch of a running step
