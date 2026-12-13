@@ -44,6 +44,8 @@ type ProjectImport struct {
 	Rounds        int
 	AnalysisError string
 	TestCommand   string
+	IgnoreTests   bool   // a verification passes on its deployment even when the tests fail (issue #186)
+	Settings      string // the confirm form's last values, URL-encoded (issue #186)
 	RunID         int64
 	MergeCommit   string
 	CreatedAt     time.Time
@@ -63,13 +65,13 @@ type ProjectImport struct {
 }
 
 const importCols = `project_id, locked, phase, plan, answers, rounds, analysis_error, test_command, run_id, merge_commit, created_at, updated_at,
-	kind, scope, notes, health_url, proposal_id, base_commit, dev_tip, code_state, template_state`
+	kind, scope, notes, health_url, proposal_id, base_commit, dev_tip, code_state, template_state, ignore_tests, settings`
 
 func scanImport(row interface{ Scan(...any) error }) (ProjectImport, error) {
 	var i ProjectImport
 	err := row.Scan(&i.ProjectID, &i.Locked, &i.Phase, &i.Plan, &i.Answers, &i.Rounds, &i.AnalysisError, &i.TestCommand,
 		&i.RunID, &i.MergeCommit, &i.CreatedAt, &i.UpdatedAt,
-		&i.Kind, &i.Scope, &i.Notes, &i.HealthURL, &i.ProposalID, &i.BaseCommit, &i.DevTip, &i.CodeState, &i.TemplateState)
+		&i.Kind, &i.Scope, &i.Notes, &i.HealthURL, &i.ProposalID, &i.BaseCommit, &i.DevTip, &i.CodeState, &i.TemplateState, &i.IgnoreTests, &i.Settings)
 	if errors.Is(err, sql.ErrNoRows) {
 		return i, ErrNotFound
 	}
@@ -93,9 +95,9 @@ func (s *Store) GetImport(ctx context.Context, projectID int64) (ProjectImport, 
 func (s *Store) SaveImport(ctx context.Context, i ProjectImport) error {
 	res, err := s.db.W.ExecContext(ctx, `UPDATE project_imports SET locked = ?, phase = ?, plan = ?, answers = ?, rounds = ?, analysis_error = ?,
 		test_command = ?, run_id = ?, merge_commit = ?, updated_at = ?, health_url = ?, proposal_id = ?, base_commit = ?, dev_tip = ?,
-		code_state = ?, template_state = ? WHERE project_id = ?`,
+		code_state = ?, template_state = ?, ignore_tests = ?, settings = ? WHERE project_id = ?`,
 		i.Locked, i.Phase, i.Plan, i.Answers, i.Rounds, i.AnalysisError, i.TestCommand, i.RunID, i.MergeCommit, s.now(), i.HealthURL, i.ProposalID, i.BaseCommit, i.DevTip,
-		i.CodeState, i.TemplateState, i.ProjectID)
+		i.CodeState, i.TemplateState, i.IgnoreTests, i.Settings, i.ProjectID)
 	if err != nil {
 		return err
 	}

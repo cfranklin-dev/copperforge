@@ -438,6 +438,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /projects/{id}/import/start", s.handleImportStart)
 	s.mux.HandleFunc("POST /projects/{id}/import/merge", s.handleImportMerge)
 	s.mux.HandleFunc("POST /projects/{id}/import/continue", s.handleImportContinue)
+	s.mux.HandleFunc("POST /projects/{id}/import/edit", s.handleImportEdit)
 	s.mux.HandleFunc("POST /projects/{id}/import/confirm", s.handleImportConfirm)
 	// Project reconcile (issue #178), on the import wizard's machinery.
 	s.mux.HandleFunc("GET /projects/{id}/reconcile", s.handleReconcilePage)

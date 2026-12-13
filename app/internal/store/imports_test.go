@@ -68,3 +68,25 @@ func TestImportLock(t *testing.T) {
 		t.Fatalf("import kept after delete: %v", err)
 	}
 }
+
+// TestImportRetrySettings: the confirm form's kept values and the ignore
+// failing tests choice survive a save (issue #186).
+func TestImportRetrySettings(t *testing.T) {
+	ctx := context.Background()
+	s := newTestStore(t)
+	pid, _ := fixture(t, s)
+	if err := s.CreateImport(ctx, pid); err != nil {
+		t.Fatal(err)
+	}
+	i, _ := s.GetImport(ctx, pid)
+	if i.IgnoreTests || i.Settings != "" {
+		t.Fatalf("new import: %+v", i)
+	}
+	i.IgnoreTests, i.Settings = true, "dev_port=8081&test_command=go+test"
+	if err := s.SaveImport(ctx, i); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetImport(ctx, pid); !got.IgnoreTests || got.Settings != i.Settings {
+		t.Fatalf("saved import: %+v", got)
+	}
+}

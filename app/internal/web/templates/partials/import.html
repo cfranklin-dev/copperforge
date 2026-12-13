@@ -66,7 +66,7 @@
       <td>{{template "commit-link" (dict "P" $.Project.ID "H" .Commit)}}</td>
       <td>{{.Tests}}</td>
       <td>{{if .DeploymentID}}<a href="/deployments/{{.DeploymentID}}">#{{.DeploymentID}}</a> {{end}}{{.Deploy}}</td>
-      <td>{{if .Passed}}<span class="badge s-succeeded">passed</span>{{else}}<span class="badge s-failed">failed</span>{{with .Detail}} <span class="small muted">{{.}}</span>{{end}}{{end}}</td>
+      <td>{{if .Passed}}<span class="badge s-succeeded">passed</span>{{with .Detail}} <span class="small muted">{{.}}</span>{{end}}{{else}}<span class="badge s-failed">failed</span>{{with .Detail}} <span class="small muted">{{.}}</span>{{end}}{{end}}</td>
       <td>{{template "time" .CreatedAt}}</td>
     </tr>
     {{end}}

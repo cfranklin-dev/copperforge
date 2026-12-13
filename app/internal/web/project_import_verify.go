@@ -21,7 +21,8 @@ import (
 // import_verify (issue #170): the importer's proof that its rework works.
 // One call commits the step's staged changes to the run branch, runs the
 // test command the administrator confirmed in the step's test container,
-// and, when the tests pass (or there are none), deploys that commit to the
+// and, when the tests pass (or there are none, or the administrator chose
+// to ignore failing tests, issue #186), deploys that commit to the
 // dev node through the normal pipeline with the security review
 // (store.TriggerDevAgent: never unreviewed) and its health check. Each call
 // is recorded (import_verifications); the import page offers the merge
@@ -125,9 +126,16 @@ func (d *devNodeSession) importVerify(ctx context.Context) llm.ToolResult {
 			fmt.Fprintf(&b, "\nTests: FAILED (image %s).\n%s\n", image, res.Content)
 		}
 	}
+	testsIgnored := false
 	if v.Tests == store.TestsFailed {
-		b.WriteString("\nDeployment: not started, because the tests failed. Fix them and verify again.")
-		return d.recordVerification(bg, v, b.String())
+		if !imp.IgnoreTests {
+			b.WriteString("\nDeployment: not started, because the tests failed. Fix them and verify again.")
+			return d.recordVerification(bg, v, b.String())
+		}
+		// The administrator chose to go on without passing tests (issue
+		// #186): the deployment and its health check decide.
+		testsIgnored = true
+		b.WriteString("\nThe administrator chose to ignore failing tests for this import, so the commit is deployed anyway. Still fix the tests if you can.\n")
 	}
 
 	// 3. A reviewed dev deployment of the commit, with its health check.
@@ -167,8 +175,11 @@ func (d *devNodeSession) importVerify(ctx context.Context) llm.ToolResult {
 		b.WriteString("\nNo health check URL is set, so only the deployment itself was checked.")
 	}
 	v.Passed = dep.Status == store.DeploySucceeded
-	if !v.Passed {
+	switch {
+	case !v.Passed:
 		v.Detail = "the dev deployment " + dep.Status
+	case testsIgnored:
+		v.Detail = "the tests failed; ignored as the administrator chose"
 	}
 	return d.recordVerification(bg, v, b.String())
 }
@@ -244,6 +255,9 @@ func (d *devNodeSession) recordVerification(ctx context.Context, v store.ImportV
 		d.s.log.Error("record import verification", "project", d.projectID, "err", err)
 	}
 	verdict := "PASSED: the tests and the dev deployment succeeded. Finish with your report."
+	if v.Passed && v.Tests == store.TestsFailed {
+		verdict = "PASSED: the dev deployment succeeded; the tests failed, which the administrator chose to ignore. Fix them if you can, otherwise finish with your report and say which tests fail."
+	}
 	if !v.Passed {
 		verdict = "FAILED: " + v.Detail + ". Fix the cause and verify again, or stop and report when you are out of verifications."
 	}

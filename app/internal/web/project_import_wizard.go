@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -43,6 +44,12 @@ import (
 //     is a verified commit plus its run records; Continue starts another
 //     Import run from the run branch's tip;
 //  6. Confirm imported unlocks the project.
+//
+// After a run (phase review), Change and try again (issue #186) goes back to
+// step 4 with the last confirmed values (ProjectImport.Settings) and the
+// planned changes editable; the next run starts from the last run's work or
+// over from the default branch, as the administrator picks. Ignore failing
+// tests lets a verification pass on its dev deployment alone.
 //
 // The reply is parsed strictly whenever it is used; repository content
 // goes only in the user turn. Every model call here is a fixed model,
@@ -254,6 +261,7 @@ type importView struct {
 	Services    []serviceLine
 	Postgres    int
 	TemplateErr string
+	Retry       bool // an earlier run exists: offer where the next one starts
 
 	// Rework and review.
 	Run           *store.Run
@@ -361,6 +369,7 @@ func (s *Server) importView(ctx context.Context, p store.Project, imp store.Proj
 		if v.DevNodes, err = s.deployNodeOptions(ctx, store.NodeDev); err != nil {
 			return v, err
 		}
+		v.Retry = imp.RunID != 0
 		s.importDefaults(&v)
 		scratch := formData{Values: v.Form.Values, Errors: formErrors{}}
 		wf := importFields(scratch, p)
@@ -403,6 +412,19 @@ func (s *Server) importDefaults(v *importView) {
 	if _, touched := f.Values["containers"]; touched {
 		return
 	}
+	if v.Plan != nil {
+		f.Values.Set("rework", strings.Join(v.Plan.Rework, "\n"))
+	}
+	f.Values.Set("start_from", importFromLast)
+	if saved, err := url.ParseQuery(v.Import.Settings); err == nil && saved.Get("containers") != "" {
+		// Change and try again (issue #186): the last confirmed values.
+		for _, k := range importSettingKeys {
+			if val, ok := saved[k]; ok {
+				f.Values[k] = val
+			}
+		}
+		return
+	}
 	f.Values.Set("app_port", "8080")
 	f.Values.Set("test_containers", "on")
 	f.Values.Set("health_path", "/healthz")
@@ -431,6 +453,78 @@ func (s *Server) importDefaults(v *importView) {
 			f.Values.Set(pick.key, itoa64(usable[0]))
 		}
 	}
+}
+
+// Where a retried Import run starts (issue #186).
+const (
+	importFromLast  = "last"  // the last run's branch, with its report
+	importFromFresh = "fresh" // the default branch, as the first run did
+)
+
+// importSettingKeys are the confirm form's fields kept for Change and try
+// again (issue #186); the planned changes live in the plan itself.
+var importSettingKeys = []string{"dev_node", "prod_node", "dev_port", "prod_port", "containers", "app_port",
+	"test_command", "health_path", "test_containers", "skip_review", "ignore_tests"}
+
+// importSettings encodes the confirm form's kept fields.
+func importSettings(f formData) string {
+	keep := url.Values{}
+	for _, k := range importSettingKeys {
+		if v, ok := f.Values[k]; ok {
+			keep[k] = v
+		}
+	}
+	return keep.Encode()
+}
+
+// importRework reads the confirm form's planned changes, one per line, with
+// the analysis's limits; a form without the field keeps current.
+func importRework(f formData, current []string) []string {
+	if _, ok := f.Values["rework"]; !ok {
+		return current
+	}
+	var out []string
+	for _, line := range strings.Split(f.Get("rework"), "\n") {
+		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "- "))
+		if line == "" {
+			continue
+		}
+		r, ok := importLine(line, importMaxItem)
+		if !ok {
+			f.Errors["rework"] = fmt.Sprintf("Each planned change is at most %d characters.", importMaxItem)
+			return nil
+		}
+		out = append(out, r)
+	}
+	if len(out) > importMaxRework {
+		f.Errors["rework"] = fmt.Sprintf("At most %d planned changes.", importMaxRework)
+	}
+	return out
+}
+
+// withRework replaces the planned changes in a stored analysis reply and
+// checks the result like any reply.
+func withRework(raw string, rework []string) (string, error) {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		return "", err
+	}
+	if rework == nil {
+		rework = []string{}
+	}
+	b, err := json.Marshal(rework)
+	if err != nil {
+		return "", err
+	}
+	m["rework"] = b
+	out, err := json.Marshal(m)
+	if err != nil {
+		return "", err
+	}
+	if _, err := parseImportPlan(string(out)); err != nil {
+		return "", err
+	}
+	return string(out), nil
 }
 
 // importFields reads the confirm form's deployment fields like the
@@ -734,6 +828,13 @@ func (s *Server) handleImportStart(w http.ResponseWriter, r *http.Request) {
 			f.Errors["health_path"] = "The dev node's address is not known, so its health check cannot be set: clear the path, or reconnect the node first."
 		}
 	}
+	rework := importRework(f, plan.Rework)
+	from := f.Get("start_from")
+	if imp.RunID == 0 {
+		from = importFromFresh
+	} else if from != importFromLast && from != importFromFresh {
+		f.Errors["start_from"] = "Pick where the next run starts."
+	}
 	if f.Values.Get("confirm") != "yes" {
 		f.Errors["confirm"] = "Confirm that the form is filled out correctly."
 	}
@@ -785,6 +886,21 @@ func (s *Server) handleImportStart(w http.ResponseWriter, r *http.Request) {
 	if n, err := s.store.GetNode(ctx, cfg.DevNodeID); err == nil && health != "" && net.ParseIP(n.EnrollIP) != nil {
 		cfg.DevHealthURL = "http://" + net.JoinHostPort(n.EnrollIP, strconv.Itoa(cfg.PortFor(store.EnvDev))) + health
 	}
+	newPlan, err := withRework(imp.Plan, rework)
+	if err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	if plan, err = parseImportPlan(newPlan); err != nil {
+		s.serverError(w, r, err)
+		return
+	}
+	// A retry (issue #186) continues from the last run's branch, or starts
+	// over from the default branch like the first run.
+	base, report := "", ""
+	if from == importFromLast {
+		base, report = s.importContinueBase(ctx, p, imp.RunID), s.importReport(ctx, imp.RunID)
+	}
 	// Claim the phase, so a double submit starts one run.
 	if moved, err := s.store.ClaimImportRework(ctx, p.ID, store.ImportReady); err != nil {
 		s.serverError(w, r, err)
@@ -806,8 +922,11 @@ func (s *Server) handleImportStart(w http.ResponseWriter, r *http.Request) {
 	if cfg.SkipReview {
 		_ = s.store.AddProjectEvent(ctx, p.ID, "warn", "deploy.settings", "The import wizard set the project to deploy without a security review (the importer's own dev deploys are still reviewed)")
 	}
-	imp.TestCommand = testCmd
-	runID, err := s.startImportRun(ctx, p, imp, plan, tmpl, "", "")
+	imp.TestCommand, imp.IgnoreTests, imp.Settings, imp.Plan = testCmd, f.checked("ignore_tests"), importSettings(f), newPlan
+	if imp.IgnoreTests && testCmd != "" {
+		_ = s.store.AddProjectEvent(ctx, p.ID, "warn", "project.import_settings", "The import wizard was set to ignore failing tests: a successful dev deployment is enough to merge")
+	}
+	runID, err := s.startImportRun(ctx, p, imp, plan, tmpl, base, report)
 	if err != nil {
 		_ = s.store.SaveImport(ctx, imp) // back to ready
 		s.setFlash(w, r, "error", "The settings were saved, but the import could not start: "+err.Error())
@@ -876,6 +995,9 @@ func importSpec(p store.Project, imp store.ProjectImport, plan importPlan, tmpl 
 	b.WriteString("\n## Verification\n\n")
 	if imp.TestCommand != "" {
 		fmt.Fprintf(&b, "- Test command (run by import_verify in the test container from the repository root):\n\n```sh\n%s\n```\n", imp.TestCommand)
+		if imp.IgnoreTests {
+			b.WriteString("- The administrator chose to ignore failing tests: import_verify deploys the commit even when they fail. Still try to make them pass, and report the ones that do not.\n")
+		}
 	} else {
 		b.WriteString("- No test command was confirmed: import_verify only deploys and checks health.\n")
 	}
@@ -1007,11 +1129,7 @@ func (s *Server) handleImportContinue(w http.ResponseWriter, r *http.Request) {
 	}
 	base := ""
 	if imp.Phase == store.ImportReview {
-		if tip, err := s.repos.Manager().DefaultTip(p.ID, gitrepo.RunBranch(imp.RunID)); err == nil && tip != "" {
-			base = tip
-		} else if run, err := s.store.GetRun(ctx, imp.RunID); err == nil {
-			base = run.RepoBase
-		}
+		base = s.importContinueBase(ctx, p, imp.RunID)
 	}
 	if moved, err := s.store.ClaimImportRework(ctx, p.ID, imp.Phase); err != nil || !moved {
 		s.redirect(w, r, importURL(p.ID)) // a double submit
@@ -1034,6 +1152,46 @@ func (s *Server) handleImportContinue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.setFlash(w, r, "ok", "The import continues in a new run.")
+	s.redirect(w, r, importURL(p.ID))
+}
+
+// importContinueBase is where a run continuing runID starts: its branch's
+// tip, else the commit it started from.
+func (s *Server) importContinueBase(ctx context.Context, p store.Project, runID int64) string {
+	if tip, err := s.repos.Manager().DefaultTip(p.ID, gitrepo.RunBranch(runID)); err == nil && tip != "" {
+		return tip
+	}
+	if run, err := s.store.GetRun(ctx, runID); err == nil {
+		return run.RepoBase
+	}
+	return ""
+}
+
+// handleImportEdit goes back from a finished run to the confirm form, so
+// the administrator can change the planned changes and settings and try
+// again (issue #186). Nothing is changed until Start import.
+func (s *Server) handleImportEdit(w http.ResponseWriter, r *http.Request) {
+	p, imp, ok := s.loadImport(w, r)
+	if !ok || !s.confirmed(w, r, "Changing the import") {
+		return
+	}
+	ctx := r.Context()
+	imp = s.importState(ctx, imp)
+	if imp.Reconcile() || imp.Phase != store.ImportReview {
+		s.redirect(w, r, importPage(imp))
+		return
+	}
+	if _, err := parseImportPlan(imp.Plan); err != nil {
+		s.setFlash(w, r, "error", "The analysis could not be read: "+err.Error())
+		s.redirect(w, r, importURL(p.ID))
+		return
+	}
+	if moved, err := s.store.SetImportPhase(ctx, p.ID, store.ImportReady, store.ImportReview); err != nil {
+		s.serverError(w, r, err)
+		return
+	} else if moved {
+		s.setFlash(w, r, "ok", "Change the planned changes and settings, then start the import again.")
+	}
 	s.redirect(w, r, importURL(p.ID))
 }
 

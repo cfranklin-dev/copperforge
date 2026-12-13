@@ -74,6 +74,12 @@
   <div class="alert warn small">Not ready to merge: {{$v.MergeNote}}.</div>
   {{end}}
   {{template "import-continue" (dict "P" $p "CSRF" $.CSRF "Primary" (not $v.CanMerge))}}
+  <form class="stack" method="post" action="/projects/{{$p.ID}}/import/edit">
+    <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+    <input type="hidden" name="confirm" value="yes">
+    <p class="small muted">Or go back to the confirm form to change the planned changes, the test command, the containers or the nodes, then start again from this run's work or from <code>{{$p.DefaultBranch}}</code>.</p>
+    <div class="actions"><button type="submit" class="secondary">Change and try again</button></div>
+  </form>
 </section>
 {{end}}
 
@@ -107,6 +113,22 @@
   <div class="card-head"><h2>Confirm and start</h2></div>
   <input type="hidden" name="csrf_token" value="{{.CSRF}}">
   <p class="small muted">Saves the deployment settings and the container template, then {{$v.Model}} reworks the repository on a run branch and verifies it: the tests in a test container, then a reviewed deployment to the dev node with its health check (at most 4 tries per run). Nothing reaches <code>{{$p.DefaultBranch}}</code> until you approve it.</p>
+  {{if $v.Retry}}
+  <fieldset class="stack">
+    <legend>Start from</legend>
+    {{$sf := $f.Get "start_from"}}
+    <label class="checkbox"><input type="radio" name="start_from" value="last" {{if eq $sf "last"}}checked{{end}}>
+      <span><strong>The last run's work</strong> <span class="hint">— continue on run #{{$v.Import.RunID}}'s branch, with its report</span></span></label>
+    <label class="checkbox"><input type="radio" name="start_from" value="fresh" {{if eq $sf "fresh"}}checked{{end}}>
+      <span><strong>Start over</strong> <span class="hint">— from <code>{{$p.DefaultBranch}}</code>, as the first run did</span></span></label>
+    {{template "field-error" index $f.Errors "start_from"}}
+  </fieldset>
+  {{end}}
+  <div>
+    <label for="im-rework">Planned changes <span class="hint">— one per line, what {{$v.Model}} should do; at most 25</span></label>
+    <textarea id="im-rework" name="rework" rows="8">{{$f.Get "rework"}}</textarea>
+    {{template "field-error" index $f.Errors "rework"}}
+  </div>
   <div class="form-grid">
     {{range $k := list "dev_node" "prod_node"}}{{$sel := $f.Get $k}}
     <div>
@@ -166,13 +188,15 @@
   </div>
   <label class="checkbox"><input type="checkbox" name="test_containers" {{if $f.Get "test_containers"}}checked{{end}}>
     <span>Allow test containers <span class="hint">— needed to run the tests: free-form commands in a throwaway rootless container on the dev node, internet egress only</span></span></label>
+  <label class="checkbox"><input type="checkbox" name="ignore_tests" {{if $f.Get "ignore_tests"}}checked{{end}}>
+    <span>Ignore if tests fail <span class="hint">— the tests still run and are shown, but a successful dev deployment and health check is enough to approve and merge</span></span></label>
   <label class="checkbox"><input type="checkbox" name="skip_review" {{if $f.Get "skip_review"}}checked{{end}}>
     <span>Skip the security review <span class="hint">— for later deployments; the importer's own dev deploys are always reviewed</span></span></label>
   {{if not $v.Global}}<div class="alert warn small">Deployments are off for this instance (<a href="/settings#deployments">Settings</a>): turn them on first, since the import is tested on the dev node.</div>{{end}}
   <label class="checkbox"><input type="checkbox" name="confirm" value="yes" required {{if eq ($f.Get "confirm") "yes"}}checked{{end}}>
     <span>The form is filled out correctly</span></label>
   {{template "field-error" index $f.Errors "confirm"}}
-  <div class="actions"><button type="submit">Start import</button></div>
+  <div class="actions"><button type="submit">{{if $v.Retry}}Start again{{else}}Start import{{end}}</button></div>
 </form>
 {{end}}
 
