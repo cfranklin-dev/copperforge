@@ -89,7 +89,7 @@ func TestTicketScopeApprove(t *testing.T) {
 		t.Fatal("admin page misses the escaped reason or the button")
 	}
 	// No other way in starts the work.
-	if run, _ := e.srv.startTicketRunNow(ctx, tid, ""); run != 0 {
+	if run, _ := e.srv.startTicketRunNow(ctx, tid); run != 0 {
 		t.Fatal("started a ticket that waits for a decision")
 	}
 
@@ -163,7 +163,7 @@ func TestTicketScopeDecline(t *testing.T) {
 		t.Fatal("the submitter does not see the note")
 	}
 	a.post("/tickets/"+itoa(tid), url.Values{"status": {"open"}, "priority": {"high"}, "type": {"bug"}})
-	if run, _ := e.srv.startTicketRunNow(t.Context(), tid, ""); run != 0 || len(ticketRuns(t, e, wid)) != 0 {
+	if run, _ := e.srv.startTicketRunNow(t.Context(), tid); run != 0 || len(ticketRuns(t, e, wid)) != 0 {
 		t.Fatal("a declined ticket started work")
 	}
 }

@@ -686,7 +686,7 @@ func (m *mcpTools) createTicket(ctx context.Context, in struct {
 	_ = m.s.mirrorTicket(ctx, id, false) // failures are recorded on the ticket
 	out := obj{"ticket_id": id, "url": m.base + "/tickets/" + itoa64(id)}
 	if in.StartWork {
-		if run, problem := m.s.startTicketRunNow(context.WithoutCancel(ctx), id, ""); run != 0 {
+		if run, problem := m.s.startTicketRunNow(context.WithoutCancel(ctx), id); run != 0 {
 			out["run_id"] = run
 		} else {
 			out["work_not_started"] = problem
@@ -716,7 +716,7 @@ func (m *mcpTools) startTicketWork(ctx context.Context, id int64) mcp.Result {
 	if t.Scope == store.ScopePending || t.Scope == store.ScopeDeclined {
 		return mcpFail("the ticket goes against the project's scope and that change is not approved; an administrator decides on the ticket page: " + m.base + "/tickets/" + itoa64(t.ID))
 	}
-	run, problem := m.s.startTicketRunNow(context.WithoutCancel(ctx), t.ID, "")
+	run, problem := m.s.startTicketRunNow(context.WithoutCancel(ctx), t.ID)
 	if run == 0 {
 		return mcpFail("no work started: " + problem)
 	}

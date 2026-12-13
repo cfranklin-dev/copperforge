@@ -35,8 +35,19 @@
 </div>
 {{template "ticket-scope" (dict "Ticket" $t "Scope" .Data.Scope "Change" .Data.ScopeChange "Admin" true "Form" .Data.DeclineForm "CSRF" .CSRF)}}
 {{template "ticket-questions" (dict "Ticket" $t "Questions" .Data.Questions "Form" .Data.AnswerForm "CanAnswer" false "Admin" true "CSRF" .CSRF "Action" "")}}
+{{template "ticket-questions-earlier" (dict "Rounds" .Data.EarlierQuestions "Admin" true)}}
 {{template "ticket-confirm" (dict "Ticket" $t "Due" .Data.CloseDue "Admin" true "Form" .Data.ConfirmForm "CSRF" .CSRF "Action" "")}}
 {{template "ticket-work" (dict "Data" .Data.Work)}}
+{{if or .Data.CanRerun $t.Followups}}
+<section class="card stack" id="ticket-rerun">
+  <div class="card-head"><h2>Follow-ups</h2>
+    {{if .Data.CanRerun}}<form class="push" method="post" action="/tickets/{{$t.ID}}/rerun" hx-confirm="Start the ticket's workflow again? The run gets the ticket, its answers and the submitter's latest follow-up comment.">
+      <button type="submit" class="secondary small">Run the workflow again</button>
+    </form>{{end}}
+  </div>
+  <p class="small muted">{{$t.Followups}} of {{.Data.FollowupMax}} automatic follow-ups used. When the submitter says a resolved ticket still needs work, its workflow starts again with their comment.</p>
+</section>
+{{end}}
 {{template "ticket-change" (dict "Change" .Data.Change "Admin" true)}}
 {{template "ticket-body" (dict "Ticket" $t "Comments" .Data.Comments "Form" .Data.Form "CSRF" .CSRF "Action" (printf "/tickets/%d/comments" $t.ID) "Images" .Data.Images "ImageBase" (printf "/tickets/%d/images/" $t.ID))}}
 {{end}}

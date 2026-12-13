@@ -225,6 +225,19 @@
 </div>
 {{end}}
 
+{{/* Question rounds before the latest one (issue #190). Data: dict Rounds, Admin. */}}
+{{define "ticket-questions-earlier"}}{{$admin := .Admin}}
+{{range .Rounds}}
+<section class="card stack">
+  <h2>Earlier questions and answers</h2>
+  {{if $admin}}{{with .Intent}}<p class="small"><strong>Interpreter's reading:</strong> {{.}}</p>{{end}}{{end}}
+  {{$q := .}}<dl class="qa">
+    {{range .Fields}}<dt>{{.Label}}</dt><dd class="prewrap">{{with index $q.Answers .ID}}{{.}}{{else}}<span class="muted">No answer</span>{{end}}</dd>{{end}}
+  </dl>
+</section>
+{{end}}
+{{end}}
+
 {{/* Interpreter questions (issue #106). Labels, hints and options are model
 output: always escaped, never shown with the intent to the submitter. */}}
 {{define "ticket-questions"}}{{$q := .Questions}}{{$f := .Form}}

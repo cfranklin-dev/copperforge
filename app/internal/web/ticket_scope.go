@@ -194,8 +194,8 @@ func (s *Server) scopeCall(ctx context.Context, req llm.Request, timeout time.Du
 	return res.Text, u, nil
 }
 
-// checkTicketScope checks a newly submitted ticket when its project has the
-// check on, records the result and reports whether the ticket must wait for
+// checkTicketScope checks a newly submitted ticket, or a follow-up's notes
+// with it (issue #190), when its project has the check on, records the result and reports whether the ticket must wait for
 // an administrator.
 func (s *Server) checkTicketScope(ctx context.Context, t store.Ticket) bool {
 	p, err := s.store.GetProject(ctx, t.ProjectID)
@@ -206,12 +206,17 @@ func (s *Server) checkTicketScope(ctx context.Context, t store.Ticket) bool {
 	if !p.ScopeCheck || strings.TrimSpace(p.Context) == "" {
 		return false
 	}
-	c := store.TicketScope{TicketID: t.ID, State: store.ScopePending}
+	c := store.TicketScope{TicketID: t.ID, Round: t.Followups, State: store.ScopePending}
+	user := interpretPrompt(t)
+	if t.ScopeApproved {
+		user = "An administrator already approved the original request, also where it conflicts with the context: judge only whether " +
+			"the follow-up asks for anything else that conflicts.\n\n" + user
+	}
 	fail := func(why string) { c.Failed, c.Reason = true, "The check could not be made: "+why+"." }
 	if !s.scope.allow(t.UserID, time.Now()) {
 		fail("the submitter sent too many tickets in a short time")
 	} else {
-		text, usage, err := s.scopeCall(ctx, s.scopeRequest(ctx, p, scopeInstructions, interpretPrompt(t), scopeSchema, scopeMaxTokens), scopeTimeout)
+		text, usage, err := s.scopeCall(ctx, s.scopeRequest(ctx, p, scopeInstructions, user, scopeSchema, scopeMaxTokens), scopeTimeout)
 		c.ModelUsage = usage
 		inScope := false
 		if err == nil {

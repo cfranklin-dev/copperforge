@@ -94,6 +94,11 @@ func TestCloseTicketStepClosesTicket(t *testing.T) {
 		t.Fatal("admin page does not say the ticket waits for confirmation")
 	}
 	confirm := "/portal/tickets/" + itoa(tk.ID) + "/confirm"
+	// Without a ticket trigger "not fixed" only reopens the ticket; with one
+	// it starts the workflow again (issue #190, TestTicketFollowUp).
+	if err := e.store.SetTicketTriggers(ctx, pid, nil); err != nil {
+		t.Fatal(err)
+	}
 	// Not fixed needs a comment, then reopens the ticket.
 	if rec := u.post(confirm, url.Values{"fixed": {"no"}}); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("not fixed without a comment: %d", rec.Code)

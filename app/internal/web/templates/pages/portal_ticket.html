@@ -7,6 +7,7 @@
 </div>
 {{template "ticket-scope" (dict "Ticket" $t "Scope" .Data.Scope "Change" .Data.ScopeChange "Admin" false "Form" .Data.DeclineForm "CSRF" .CSRF)}}
 {{template "ticket-questions" (dict "Ticket" $t "Questions" .Data.Questions "Form" .Data.AnswerForm "CanAnswer" .Data.CanAnswer "Admin" false "CSRF" .CSRF "Action" (printf "/portal/tickets/%d/answers" $t.ID))}}
+{{template "ticket-questions-earlier" (dict "Rounds" .Data.EarlierQuestions "Admin" false)}}
 {{template "ticket-confirm" (dict "Ticket" $t "Due" .Data.CloseDue "Admin" false "Form" .Data.ConfirmForm "CSRF" .CSRF "Action" (printf "/portal/tickets/%d/confirm" $t.ID))}}
 {{template "ticket-work" (dict "Data" .Data.Work)}}
 {{template "ticket-change" (dict "Change" .Data.Change "Admin" false)}}

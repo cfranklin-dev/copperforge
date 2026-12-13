@@ -309,6 +309,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /tickets/{id}/delete", s.handleTicketDelete)
 	s.mux.HandleFunc("POST /tickets/{id}/mirror", s.handleTicketMirror)
 	s.mux.HandleFunc("POST /tickets/{id}/questions/skip", s.handleTicketQuestionsSkip)
+	s.mux.HandleFunc("POST /tickets/{id}/rerun", s.handleTicketRerun) // issue #190
 	s.mux.HandleFunc("POST /tickets/{id}/scope/{action}", s.handleTicketScope)
 	s.mux.HandleFunc("GET /projects/{id}/scope/{cid}", s.handleScopeChange)
 	s.mux.HandleFunc("POST /projects/{id}/scope/{cid}/{action}", s.handleScopeChangeDecide)

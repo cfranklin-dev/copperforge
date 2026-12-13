@@ -400,6 +400,16 @@ func TestRunBaseWithRemote(t *testing.T) {
 		}
 	}
 
+	// A saved run branch builds on the unpushed merges.
+	setRef("refs/heads/main", ahead)
+	setRef("refs/remotes/origin/main", origin.Hash)
+	if _, err := m.Save(ctx, p, runCommit(2)); err != nil {
+		t.Fatal(err)
+	}
+	if c := commitOf(t, m.Path(p.ID), "refs/heads/agentflow/run-2"); len(c.ParentHashes) != 1 || c.ParentHashes[0] != ahead {
+		t.Fatalf("run-2 starts from %v, want %s", c.ParentHashes, ahead)
+	}
+
 	// Never fetched: the local branch alone is no base.
 	setRef("refs/heads/main", ahead)
 	_ = repo.Storer.RemoveReference("refs/remotes/origin/main")

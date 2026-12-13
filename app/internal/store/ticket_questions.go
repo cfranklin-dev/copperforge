@@ -48,8 +48,11 @@ type QuestionField struct {
 // TicketQuestions is the interpreter's result for a ticket, with the token
 // usage of the call that produced it.
 type TicketQuestions struct {
-	ID         int64
-	TicketID   int64
+	ID       int64
+	TicketID int64
+	// Round is 0 for the ticket itself and N for its Nth follow-up
+	// (issue #190).
+	Round      int
 	State      string
 	Intent     string // the interpreter's summary of the request; shown to administrators only
 	Fields     []QuestionField
@@ -65,8 +68,8 @@ func (q TicketQuestions) Pending() bool { return q.State == QuestionsPending }
 // Asked reports whether the submitter was asked anything.
 func (q TicketQuestions) Asked() bool { return len(q.Fields) > 0 }
 
-// AddTicketQuestions records the interpreter's result for a ticket. A
-// ticket has at most one; a second wraps ErrConflict.
+// AddTicketQuestions records the interpreter's result for a ticket's round.
+// A round has at most one; a second wraps ErrConflict.
 func (s *Store) AddTicketQuestions(ctx context.Context, q TicketQuestions) (int64, error) {
 	fields, err := json.Marshal(q.Fields)
 	if err != nil {
@@ -76,35 +79,62 @@ func (s *Store) AddTicketQuestions(ctx context.Context, q TicketQuestions) (int6
 		fields = []byte("[]")
 	}
 	res, err := s.db.W.ExecContext(ctx, `INSERT INTO ticket_questions
-		(ticket_id, state, intent, fields, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		q.TicketID, q.State, q.Intent, string(fields), q.Model, q.Input, q.CacheRead, q.CacheWrite, q.Output, s.now())
+		(ticket_id, round, state, intent, fields, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		q.TicketID, q.Round, q.State, q.Intent, string(fields), q.Model, q.Input, q.CacheRead, q.CacheWrite, q.Output, s.now())
 	if err != nil {
 		return 0, mapErr(err)
 	}
 	return res.LastInsertId()
 }
 
-// GetTicketQuestions returns a ticket's questions, or ErrNotFound.
-func (s *Store) GetTicketQuestions(ctx context.Context, ticketID int64) (TicketQuestions, error) {
+const ticketQuestionCols = `id, ticket_id, round, state, intent, fields, answers, model,
+	input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, created_at, answered_at`
+
+func scanTicketQuestions(sc interface{ Scan(...any) error }) (TicketQuestions, error) {
 	var q TicketQuestions
 	var fields, answers string
 	var answered sql.NullTime
-	err := s.db.R.QueryRowContext(ctx, `SELECT id, ticket_id, state, intent, fields, answers, model,
-			input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, created_at, answered_at
-		FROM ticket_questions WHERE ticket_id = ?`, ticketID).Scan(&q.ID, &q.TicketID, &q.State, &q.Intent, &fields, &answers,
+	err := sc.Scan(&q.ID, &q.TicketID, &q.Round, &q.State, &q.Intent, &fields, &answers,
 		&q.Model, &q.Input, &q.CacheRead, &q.CacheWrite, &q.Output, &q.CreatedAt, &answered)
 	if err != nil {
 		return q, mapErr(err)
 	}
 	q.AnsweredAt = nullTime(answered)
 	if err := json.Unmarshal([]byte(fields), &q.Fields); err != nil {
-		return q, fmt.Errorf("ticket %d questions: %w", ticketID, err)
+		return q, fmt.Errorf("ticket %d questions: %w", q.TicketID, err)
 	}
 	if err := json.Unmarshal([]byte(answers), &q.Answers); err != nil {
-		return q, fmt.Errorf("ticket %d answers: %w", ticketID, err)
+		return q, fmt.Errorf("ticket %d answers: %w", q.TicketID, err)
 	}
 	return q, nil
+}
+
+// GetTicketQuestions returns a ticket's latest round of questions, or
+// ErrNotFound.
+func (s *Store) GetTicketQuestions(ctx context.Context, ticketID int64) (TicketQuestions, error) {
+	return scanTicketQuestions(s.db.R.QueryRowContext(ctx, `SELECT `+ticketQuestionCols+`
+		FROM ticket_questions WHERE ticket_id = ? ORDER BY round DESC LIMIT 1`, ticketID))
+}
+
+// ListTicketQuestions returns every round of a ticket's questions, oldest
+// first.
+func (s *Store) ListTicketQuestions(ctx context.Context, ticketID int64) ([]TicketQuestions, error) {
+	rows, err := s.db.R.QueryContext(ctx, `SELECT `+ticketQuestionCols+`
+		FROM ticket_questions WHERE ticket_id = ? ORDER BY round`, ticketID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TicketQuestions
+	for rows.Next() {
+		q, err := scanTicketQuestions(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, q)
+	}
+	return out, rows.Err()
 }
 
 // ResolveTicketQuestions moves a ticket's pending questions to state
@@ -133,7 +163,7 @@ func (s *Store) ResolveTicketQuestions(ctx context.Context, ticketID int64, stat
 			return err
 		} else if n == 0 {
 			var cur string
-			err := tx.QueryRowContext(ctx, `SELECT state FROM ticket_questions WHERE ticket_id = ?`, ticketID).Scan(&cur)
+			err := tx.QueryRowContext(ctx, `SELECT state FROM ticket_questions WHERE ticket_id = ? ORDER BY round DESC LIMIT 1`, ticketID).Scan(&cur)
 			if err != nil {
 				return mapErr(err)
 			}

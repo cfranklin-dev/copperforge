@@ -1,7 +1,6 @@
 package web
 
 import (
-	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -126,9 +125,11 @@ type ticketDetail struct {
 	CanMirror  bool     // the ticket can be mirrored to Forgejo now (issue #27)
 	Images     []store.TicketImage
 	// Interpreter questions (issue #106); nil when the ticket has none.
-	Questions  *store.TicketQuestions
-	AnswerForm formData // the portal answers form
-	CanAnswer  bool     // the questions are pending and the ticket is active
+	Questions *store.TicketQuestions
+	// EarlierQuestions are the asked rounds before it (issue #190).
+	EarlierQuestions []store.TicketQuestions
+	AnswerForm       formData // the portal answers form
+	CanAnswer        bool     // the questions are pending and the ticket is active
 	// Change is where the ticket's commits are (issue #120).
 	Change ticketChange
 	// Work is what a run is doing for the ticket right now (issue #160).
@@ -143,6 +144,10 @@ type ticketDetail struct {
 	Scope       *store.TicketScope
 	ScopeChange *store.ScopeChange
 	DeclineForm formData
+	// CanRerun: an administrator may start the ticket's workflow again
+	// (issue #190).
+	CanRerun    bool
+	FollowupMax int
 }
 
 func (s *Server) ticketDetail(r *http.Request, t store.Ticket, f formData) (ticketDetail, error) {
@@ -160,7 +165,7 @@ func (s *Server) ticketDetail(r *http.Request, t store.Ticket, f formData) (tick
 	d := ticketDetail{Ticket: t, Comments: cs, Statuses: store.TicketStatuses, Priorities: store.TicketPriorities,
 		Types: store.TicketTypes, Form: f, CanMirror: s.canMirrorTicket(r.Context(), t), Images: images,
 		AnswerForm: formData{Values: url.Values{}, Errors: formErrors{}}, Change: s.ticketChangeOf(r.Context(), t),
-		ConfirmForm: emptyForm(), CloseDue: ticketCloseDue(t), DeclineForm: emptyForm()}
+		ConfirmForm: emptyForm(), CloseDue: ticketCloseDue(t), DeclineForm: emptyForm(), FollowupMax: ticketFollowupMax}
 	// Portal users get the submitter's view; everyone else the admin one.
 	if d.Work, err = s.ticketWork(r, t, !sessionFrom(r.Context()).isUser()); err != nil {
 		return d, err
@@ -168,13 +173,20 @@ func (s *Server) ticketDetail(r *http.Request, t store.Ticket, f formData) (tick
 	if err := s.loadTicketScope(r.Context(), &d, !sessionFrom(r.Context()).isUser()); err != nil {
 		return d, err
 	}
-	q, err := s.store.GetTicketQuestions(r.Context(), t.ID)
-	switch {
-	case err == nil:
-		d.Questions = &q
-		d.CanAnswer = q.Pending() && ticketActive(t)
-	case !errors.Is(err, store.ErrNotFound):
+	if !sessionFrom(r.Context()).isUser() {
+		d.CanRerun = s.ticketRerunBlocked(r.Context(), t) == ""
+	}
+	rounds, err := s.store.ListTicketQuestions(r.Context(), t.ID)
+	if err != nil {
 		return d, err
+	}
+	for i, q := range rounds {
+		if i == len(rounds)-1 {
+			d.Questions = &rounds[i]
+			d.CanAnswer = q.Pending() && ticketActive(t)
+		} else if q.Asked() {
+			d.EarlierQuestions = append(d.EarlierQuestions, q)
+		}
 	}
 	return d, nil
 }

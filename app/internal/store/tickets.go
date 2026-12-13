@@ -51,7 +51,18 @@ type Ticket struct {
 	NeedsInfo bool
 	// Scope is the state of the ticket's scope check (issue #176; "" = not
 	// checked). While it is pending or declined, no workflow starts.
-	Scope string
+	// ScopeApproved: an administrator approved a scope change for it, for
+	// the ticket itself or an earlier follow-up.
+	Scope         string
+	ScopeApproved bool
+	// Follow-ups (issue #190): when the submitter says a resolved ticket
+	// still needs work, its workflow starts again. Followups counts those
+	// automatic runs; FollowupNotes is the submitter's latest "still needs
+	// work" comment (untrusted) and FollowupResolution the resolution note
+	// it answered. Both go into later runs of the ticket.
+	Followups          int
+	FollowupNotes      string
+	FollowupResolution string
 
 	// Mirror on the global Forgejo instance (issue #27).
 	ForgeRepo  string // owner/repo
@@ -79,8 +90,10 @@ const ticketCols = `t.id, t.project_id, p.name, COALESCE(t.user_id, 0),
 	t.created_at, t.updated_at, (SELECT COUNT(*) FROM ticket_comments c WHERE c.ticket_id = t.id),
 	(SELECT COUNT(*) FROM ticket_images i WHERE i.ticket_id = t.id),
 	EXISTS (SELECT 1 FROM ticket_questions q WHERE q.ticket_id = t.id AND q.state = 'pending'),
-	COALESCE((SELECT sc.state FROM ticket_scope sc WHERE sc.ticket_id = t.id), ''),
-	t.forge_repo, t.forge_issue, t.forge_url, t.forge_error, t.resolved_at`
+	COALESCE((SELECT sc.state FROM ticket_scope sc WHERE sc.ticket_id = t.id ORDER BY sc.round DESC LIMIT 1), ''),
+	EXISTS (SELECT 1 FROM ticket_scope sc WHERE sc.ticket_id = t.id AND sc.state = 'approved'),
+	t.forge_repo, t.forge_issue, t.forge_url, t.forge_error, t.resolved_at,
+	t.followups, t.followup_notes, t.followup_resolution`
 
 const ticketFrom = ` FROM tickets t JOIN projects p ON p.id = t.project_id LEFT JOIN users u ON u.id = t.user_id`
 
@@ -88,8 +101,9 @@ func scanTicket(sc interface{ Scan(...any) error }) (Ticket, error) {
 	var t Ticket
 	var resolved sql.NullTime
 	err := sc.Scan(&t.ID, &t.ProjectID, &t.ProjectName, &t.UserID, &t.Submitter, &t.Title, &t.Body, &t.Type,
-		&t.Priority, &t.Status, &t.CreatedAt, &t.UpdatedAt, &t.Comments, &t.Images, &t.NeedsInfo, &t.Scope,
-		&t.ForgeRepo, &t.ForgeIssue, &t.ForgeURL, &t.ForgeError, &resolved)
+		&t.Priority, &t.Status, &t.CreatedAt, &t.UpdatedAt, &t.Comments, &t.Images, &t.NeedsInfo, &t.Scope, &t.ScopeApproved,
+		&t.ForgeRepo, &t.ForgeIssue, &t.ForgeURL, &t.ForgeError, &resolved,
+		&t.Followups, &t.FollowupNotes, &t.FollowupResolution)
 	t.ResolvedAt = nullTime(resolved)
 	return t, err
 }
@@ -321,6 +335,39 @@ func (s *Store) ConfirmTicket(ctx context.Context, c TicketComment, fixed bool) 
 		_, err := tx.ExecContext(ctx, `UPDATE tickets SET status = ?, resolved_at = NULL, updated_at = ? WHERE id = ?`, next, now, c.TicketID)
 		return err
 	}))
+}
+
+// TakeTicketFollowup records a reopened ticket's follow-up (issue #190): the
+// submitter's notes and the resolution note they answered, kept for the
+// ticket's later runs. It then counts one more automatic follow-up run and
+// reports true, unless the ticket already had max of them (then an
+// administrator decides) or is no longer open. Only one caller wins the
+// count for a reopening.
+func (s *Store) TakeTicketFollowup(ctx context.Context, ticketID int64, notes, resolution string, max int) (bool, error) {
+	var started bool
+	err := s.tx(ctx, func(tx *sql.Tx) error {
+		var status string
+		var n int
+		if err := tx.QueryRowContext(ctx, `SELECT status, followups FROM tickets WHERE id = ?`, ticketID).Scan(&status, &n); err != nil {
+			return err
+		}
+		if status != "open" {
+			return ErrConflict
+		}
+		// Questions still open from before the ticket was resolved are moot.
+		if _, err := tx.ExecContext(ctx, `UPDATE ticket_questions SET state = 'skipped', answered_at = ? WHERE ticket_id = ? AND state = 'pending'`,
+			s.now(), ticketID); err != nil {
+			return err
+		}
+		started = n < max
+		if started {
+			n++
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE tickets SET followups = ?, followup_notes = ?, followup_resolution = ?, updated_at = ? WHERE id = ?`,
+			n, notes, resolution, s.now(), ticketID)
+		return err
+	})
+	return started, mapErr(err)
 }
 
 // CloseStaleResolved closes the tickets resolved before cutoff that their

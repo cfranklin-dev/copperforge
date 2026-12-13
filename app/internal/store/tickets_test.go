@@ -241,7 +241,24 @@ func TestConfirmTicket(t *testing.T) {
 	if tk, _ := s.GetTicket(ctx, tid); tk.Status != "open" || tk.ResolvedAt != nil || tk.Comments != 2 {
 		t.Fatalf("reopened = %+v", tk)
 	}
+	// Automatic follow-ups are capped, the notes are always kept (#190).
+	// Questions left unanswered from before no longer wait.
+	_, _ = s.AddTicketQuestions(ctx, TicketQuestions{TicketID: tid, State: QuestionsPending, Fields: []QuestionField{{ID: "q1", Label: "?", Type: QuestionText}}})
+	for i, want := range []bool{true, true, false} {
+		if ok, err := s.TakeTicketFollowup(ctx, tid, "nope", "done", 2); err != nil || ok != want {
+			t.Fatalf("follow-up %d: %v %v", i+1, ok, err)
+		}
+	}
+	if ok, err := s.TakeTicketFollowup(ctx, tid, "still no", "redone", 2); err != nil || ok {
+		t.Fatalf("follow-up past the cap: %v %v", ok, err)
+	}
+	if tk, _ := s.GetTicket(ctx, tid); tk.Followups != 2 || tk.FollowupNotes != "still no" || tk.FollowupResolution != "redone" || tk.NeedsInfo {
+		t.Fatalf("follow-up = %+v", tk)
+	}
 	_, _, _ = s.ResolveTicket(ctx, TicketComment{TicketID: tid, Author: "C", Body: "again"})
+	if _, err := s.TakeTicketFollowup(ctx, tid, "x", "", 9); !errors.Is(err, ErrConflict) {
+		t.Fatalf("follow-up of a resolved ticket: %v", err)
+	}
 	if ids, err := s.CloseStaleResolved(ctx, time.Now().Add(-time.Hour), "C", "auto"); err != nil || len(ids) != 0 {
 		t.Fatalf("fresh: %v %v", ids, err)
 	}

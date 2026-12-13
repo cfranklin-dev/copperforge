@@ -71,6 +71,22 @@ func TestTicketQuestions(t *testing.T) {
 		t.Fatal("answered ticket still needs info")
 	}
 
+	// A follow-up has its own round (issue #190); the latest one counts.
+	fu, _ := s.CreateTicket(ctx, Ticket{ProjectID: other, Title: "Again", Type: "bug", Priority: "normal"})
+	_, _ = s.AddTicketQuestions(ctx, TicketQuestions{TicketID: fu, State: QuestionsNone})
+	if _, err := s.AddTicketQuestions(ctx, TicketQuestions{TicketID: fu, Round: 1, State: QuestionsPending, Fields: fields}); err != nil {
+		t.Fatal(err)
+	}
+	if q, err := s.GetTicketQuestions(ctx, fu); err != nil || q.Round != 1 || !q.Pending() {
+		t.Fatalf("latest round: %+v %v", q, err)
+	}
+	if err := s.ResolveTicketQuestions(ctx, fu, QuestionsAnswered, map[string]string{"q1": "/pay"}); err != nil {
+		t.Fatal(err)
+	}
+	if qs, err := s.ListTicketQuestions(ctx, fu); err != nil || len(qs) != 2 || qs[0].State != QuestionsNone || qs[1].Answers["q1"] != "/pay" {
+		t.Fatalf("rounds: %+v %v", qs, err)
+	}
+
 	// Usage is counted per project and in the balance tracker.
 	t2, _ := s.CreateTicket(ctx, Ticket{ProjectID: pid, Title: "Clear", Type: "bug", Priority: "normal"})
 	_, _ = s.AddTicketQuestions(ctx, TicketQuestions{TicketID: t2, State: QuestionsNone, ModelUsage: ModelUsage{Model: "claude-sonnet-5-5", Input: 1, Output: 2}})

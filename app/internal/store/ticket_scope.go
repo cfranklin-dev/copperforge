@@ -27,6 +27,7 @@ const (
 // untrusted ticket text and the confidential context: administrators only.
 type TicketScope struct {
 	TicketID  int64
+	Round     int // 0 = the ticket itself, N = its Nth follow-up (issue #190)
 	State     string
 	Failed    bool // the check could not be made; Reason says why
 	Reason    string
@@ -35,23 +36,26 @@ type TicketScope struct {
 	ModelUsage
 }
 
-// AddTicketScope records a ticket's scope check; a second one wraps
-// ErrConflict.
+// AddTicketScope records the scope check of a ticket's round; a second one
+// wraps ErrConflict.
 func (s *Store) AddTicketScope(ctx context.Context, c TicketScope) error {
 	_, err := s.db.W.ExecContext(ctx, `INSERT INTO ticket_scope
-		(ticket_id, state, failed, reason, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.TicketID, c.State, boolInt(c.Failed), c.Reason, c.Model, c.Input, c.CacheRead, c.CacheWrite, c.Output, s.now())
+		(ticket_id, round, state, failed, reason, model, input_tokens, cache_read_tokens, cache_write_tokens, output_tokens, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		c.TicketID, c.Round, c.State, boolInt(c.Failed), c.Reason, c.Model, c.Input, c.CacheRead, c.CacheWrite, c.Output, s.now())
 	return mapErr(err)
 }
 
-// GetTicketScope returns a ticket's scope check, or ErrNotFound.
+// GetTicketScope returns a ticket's latest scope check that needed an
+// administrator, else the latest one, or ErrNotFound. Ticket.Scope is the
+// state of the latest one.
 func (s *Store) GetTicketScope(ctx context.Context, ticketID int64) (TicketScope, error) {
 	var c TicketScope
 	var decided sql.NullTime
-	err := s.db.R.QueryRowContext(ctx, `SELECT ticket_id, state, failed, reason, model, input_tokens, cache_read_tokens,
-		cache_write_tokens, output_tokens, created_at, decided_at FROM ticket_scope WHERE ticket_id = ?`, ticketID).
-		Scan(&c.TicketID, &c.State, &c.Failed, &c.Reason, &c.Model, &c.Input, &c.CacheRead, &c.CacheWrite, &c.Output, &c.CreatedAt, &decided)
+	err := s.db.R.QueryRowContext(ctx, `SELECT ticket_id, round, state, failed, reason, model, input_tokens, cache_read_tokens,
+		cache_write_tokens, output_tokens, created_at, decided_at FROM ticket_scope WHERE ticket_id = ?
+		ORDER BY state = 'ok', round DESC LIMIT 1`, ticketID).
+		Scan(&c.TicketID, &c.Round, &c.State, &c.Failed, &c.Reason, &c.Model, &c.Input, &c.CacheRead, &c.CacheWrite, &c.Output, &c.CreatedAt, &decided)
 	c.DecidedAt = nullTime(decided)
 	return c, mapErr(err)
 }
@@ -84,11 +88,12 @@ func (s *Store) DeclineTicketScope(ctx context.Context, c TicketComment) error {
 
 func (s *Store) decideScope(ctx context.Context, tx *sql.Tx, ticketID int64, state string, from ...string) error {
 	now := s.now()
-	args := []any{state, now, ticketID}
+	args := []any{state, now, ticketID, ticketID}
 	for _, f := range from {
 		args = append(args, f)
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE ticket_scope SET state = ?, decided_at = ? WHERE ticket_id = ? AND state IN (?`+repeatMarks(len(from)-1)+`)`, args...)
+	res, err := tx.ExecContext(ctx, `UPDATE ticket_scope SET state = ?, decided_at = ? WHERE ticket_id = ?
+		AND round = (SELECT MAX(round) FROM ticket_scope WHERE ticket_id = ?) AND state IN (?`+repeatMarks(len(from)-1)+`)`, args...)
 	if err != nil {
 		return err
 	}
