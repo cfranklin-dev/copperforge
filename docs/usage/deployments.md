@@ -26,7 +26,7 @@ When a prod deployment succeeds and the prod branch's tip is the dev branch's ti
 
 ### Turning prod or dev off
 
-**Turn prod off** and **Turn dev off**, on the [Projects list](projects.md#the-projects-list) and the Deploy tab's *Environments* card, stop that environment's app. Its containers are stopped, not removed, so volumes and the managed database keep their data, and its tunnel routes are taken out until it is on again.
+**Turn prod off** and **Turn dev off**, on the [Projects list](projects.md#the-projects-list) (the power icon) and the Deploy tab's *Environments* card, stop that environment's app. Its containers are stopped, not removed, so volumes and the managed database keep their data, and its tunnel routes are taken out until it is on again.
 
 It stays off until you turn it on or redeploy it. Merges, pushes from outside, promotions and uploads still change the branches but deploy nothing to it.
 

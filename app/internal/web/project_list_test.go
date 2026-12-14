@@ -152,6 +152,18 @@ func TestTurnProdOffAndOn(t *testing.T) {
 		t.Errorf("the list does not show prod as turned off: %s", list)
 	}
 
+	// The list's buttons are icons that keep their name (issue #197): as a
+	// tooltip, and as the text confirm.js repeats in its popup. The Deploy
+	// tab keeps the words.
+	for _, name := range []string{"Turn prod on", "Redeploy prod", "New ticket"} {
+		if !strings.Contains(list, `title="`+name+`"`) || !strings.Contains(list, `<span class="visually-hidden">`+name+`</span>`) {
+			t.Errorf("the list has no named icon button %q", name)
+		}
+	}
+	if b := a.get(base).Body.String(); !strings.Contains(b, ">Turn prod on</button>") {
+		t.Error("the Deploy tab's button lost its text")
+	}
+
 	// Nothing automatic, and no promotion, brings it back.
 	p, _ := e.store.GetProject(ctx, pid)
 	cfg, _ := e.store.GetDeployConfig(ctx, pid)
