@@ -505,6 +505,14 @@ form.row label.checkbox { font-size: inherit; }
 .env-line + .env-line { margin-top: .35rem; }
 .env-line form { margin: 0; }
 td.num > .env-line { justify-content: flex-end; }
+/* The Projects list (issue #198): every line is as tall as an icon button, so prod
+   and dev sit on the same lines in every column; the environment's name has a
+   fixed width and empty button slots keep their place, so buttons line up. */
+.project-list .env-line { min-height: 2rem; }
+.project-list .env-line + .env-line { margin-top: .25rem; }
+.project-list .env-actions { flex-wrap: nowrap; }
+.env-tag { flex: none; min-width: 2.25rem; }
+.icon-slot { flex: none; width: 2rem; }
 
 /* ---- Statuses -------------------------------------------------------- */
 /* Runs and steps (s-*), tickets (t-*) and priorities (p-*, issue #30). Every badge carries its word, so colour is never the only sign. */

@@ -45,7 +45,7 @@ A project describes the software the agents work on:
 | **Tunnel URLs**, **Local URLs** | The app's Cloudflare tunnel hostnames and its address on the local network, per environment, only while they answer. |
 | **Agent action** | Each agent working right now with its latest action summary, linked to its run; otherwise the project's queued, running and paused runs. |
 | **Tickets** | How many tickets are open, and a **+** button for a new ticket. |
-| **Actions** | Icon buttons per environment; point at one to see its name, and each asks before it does anything: redeploy, troubleshoot a failed deployment or an app that does not answer, and [turn prod or dev off or on](deployments.md#turning-prod-or-dev-off). |
+| **Actions** | Icon buttons per environment, always in the same places: redeploy, [turn prod or dev off or on](deployments.md#turning-prod-or-dev-off), and troubleshoot a failed deployment or an app that does not answer. Point at one to see its name; each asks before it does anything. |
 
 The **Columns** menu (the table icon above the list) chooses what you see: untick columns you don't need, or add **Repository**, **Branch** and **Workflows**. The choice is saved for your account; other administrators keep theirs. **Use the standard columns** goes back.
 

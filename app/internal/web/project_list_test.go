@@ -260,6 +260,11 @@ func TestAppHealth(t *testing.T) {
 	if b := list(); strings.Contains(b, `href="https://shop.example.com`) || !strings.Contains(b, "Production is down") || !strings.Contains(b, "Troubleshoot prod") {
 		t.Errorf("the list does not alert, or still shows the URL: %s", b)
 	}
+	// The buttons keep their slots (issue #198): Redeploy, Turn on/off, then
+	// Troubleshoot, after the environment's fixed-width name.
+	if b := list(); !inOrder(b, `<span class="env-tag muted small">prod</span>`, `title="Redeploy prod"`, `title="Turn prod off"`, `title="Troubleshoot prod"`) {
+		t.Errorf("the prod buttons are out of their slots: %s", b)
+	}
 	status.Store(200)
 	e.srv.checkApps(ctx)
 	if h := health(); h.State != store.HealthUp || h.Failures != 0 {
@@ -337,4 +342,16 @@ func TestApprovalsPage(t *testing.T) {
 	if strings.Contains(a.get("/approvals").Body.String(), "Deployment #"+itoa(dep)) {
 		t.Error("a superseded blocked deployment is still listed")
 	}
+}
+
+// inOrder reports whether every part occurs in s, each after the one before.
+func inOrder(s string, parts ...string) bool {
+	for _, p := range parts {
+		i := strings.Index(s, p)
+		if i < 0 {
+			return false
+		}
+		s = s[i+len(p):]
+	}
+	return true
 }

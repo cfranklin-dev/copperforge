@@ -18,13 +18,13 @@
 {{if .Data.Projects}}
 {{$c := .Data.Cols}}
 <div id="projects" class="table-wrap" hx-get="/projects" hx-trigger="every 10s" hx-select="#projects" hx-target="#projects" hx-swap="outerHTML" hx-disinherit="hx-select hx-target hx-swap">
-<table class="compact">
+<table class="compact project-list">
   <thead><tr><th>Name</th>
     {{- range .Data.Columns}}{{if index $c .Key}}<th{{if eq .Key "workflows"}} class="num"{{end}}>{{.Label}}</th>{{end}}{{end}}</tr></thead>
   <tbody>
   {{range .Data.Projects}}{{$p := .}}
   <tr>
-    <td><a href="/projects/{{.ID}}">{{.Name}}</a>{{with .Description}}<div class="muted small" title="{{.}}">{{truncate 60 .}}</div>{{end}}</td>
+    <td><div class="env-line"><a href="/projects/{{.ID}}">{{.Name}}</a></div>{{with .Description}}<div class="muted small" title="{{.}}">{{truncate 60 .}}</div>{{end}}</td>
     {{if $c.health}}<td>{{template "project-health" $p}}</td>{{end}}
     {{if $c.tunnel}}<td class="small">{{template "project-urls" (dict "Apps" .Apps "Tunnel" true)}}</td>{{end}}
     {{if $c.local}}<td class="small">{{template "project-urls" (dict "Apps" .Apps "Tunnel" false)}}</td>{{end}}
@@ -32,9 +32,9 @@
     {{if $c.tickets}}<td><div class="env-line"><a href="/projects/{{.ID}}/tickets?status=active" title="Open tickets">{{.Tickets}} open</a>
       <a class="button secondary small icon-button" href="/portal/tickets/new?project_id={{.ID}}" title="New ticket">{{template "icon" "plus"}}<span class="visually-hidden">New ticket</span></a></div></td>{{end}}
     {{if $c.actions}}<td>{{template "project-actions" (dict "P" $p "CSRF" $.CSRF)}}</td>{{end}}
-    {{if $c.repo}}<td class="small">{{with .RepoURL}}<code>{{.}}</code>{{else}}<span class="muted">—</span>{{end}}</td>{{end}}
-    {{if $c.branch}}<td><code>{{.DefaultBranch}}</code></td>{{end}}
-    {{if $c.workflows}}<td class="num">{{.WorkflowCount}}</td>{{end}}
+    {{if $c.repo}}<td class="small"><div class="env-line">{{with .RepoURL}}<code>{{.}}</code>{{else}}<span class="muted">—</span>{{end}}</div></td>{{end}}
+    {{if $c.branch}}<td><div class="env-line"><code>{{.DefaultBranch}}</code></div></td>{{end}}
+    {{if $c.workflows}}<td class="num"><div class="env-line">{{.WorkflowCount}}</div></td>{{end}}
   </tr>
   {{end}}
   </tbody>
@@ -67,18 +67,18 @@
 
 {{/* Whether prod and dev run, and what waits for an administrator. Data: projectRow. */}}
 {{define "project-health"}}
-{{- if .Approvals}}<div class="env-line"><a class="badge s-awaiting_approval" href="/approvals?project_id={{.ID}}">{{.Approvals}} approval{{if ne .Approvals 1}}s{{end}} needed</a></div>{{end}}
 {{- range .Apps}}
-<div class="env-line"><span class="small">{{.Env}}</span> <span class="badge s-{{.Tone}}"{{with .Why}} title="{{.}}"{{end}}>{{.Label}}</span>
+<div class="env-line"><span class="env-tag small">{{.Env}}</span> <span class="badge s-{{.Tone}}"{{with .Why}} title="{{.}}"{{end}}>{{.Label}}</span>
   {{- with .Since}} <span class="muted small">{{template "time" .}}</span>{{end}}</div>
 {{- if .Alert}}<div class="field-error" role="alert">Production is down</div>{{end}}
-{{- else}}{{if not .Approvals}}<span class="muted">—</span>{{end}}{{end}}
+{{- else}}{{if not .Approvals}}<div class="env-line"><span class="muted">—</span></div>{{end}}{{end}}
+{{- if .Approvals}}<div class="env-line"><a class="badge s-awaiting_approval" href="/approvals?project_id={{.ID}}">{{.Approvals}} approval{{if ne .Approvals 1}}s{{end}} needed</a></div>{{end}}
 {{- end}}
 
 {{/* The addresses that answer now. Data: dict Apps, Tunnel (else the local ones). */}}
 {{define "project-urls"}}{{$tunnel := .Tunnel}}
 {{- range .Apps}}{{$env := .Env}}{{$urls := .Local}}{{if $tunnel}}{{$urls = .Tunnel}}{{end}}{{range $urls}}
-<div class="env-line"><span class="muted">{{$env}}</span> <a href="{{.URL}}" hx-boost="false" target="_blank" rel="noopener noreferrer">{{.Label}}</a></div>
+<div class="env-line"><span class="env-tag muted">{{$env}}</span> <a href="{{.URL}}" hx-boost="false" target="_blank" rel="noopener noreferrer">{{.Label}}</a></div>
 {{- end}}{{end}}
 {{- end}}
 
@@ -86,34 +86,38 @@
      summaries are model output: escaped text only. Data: projectRow. */}}
 {{define "project-agent"}}
 {{- range .Working}}
-<div><strong>{{.AgentName}}</strong> <a href="/runs/{{.RunID}}" title="Run #{{.RunID}} of {{.WorkflowName}}, step {{.StepName}}">{{with .Action}}{{truncate 140 .}}{{else}}Getting started…{{end}}</a></div>
+<div class="env-line"><strong>{{.AgentName}}</strong> <a href="/runs/{{.RunID}}" title="Run #{{.RunID}} of {{.WorkflowName}}, step {{.StepName}}">{{with .Action}}{{truncate 140 .}}{{else}}Getting started…{{end}}</a></div>
 {{- else}}{{range .Active}}
 <div class="env-line">{{template "status" .RunStatus}} <a href="/runs/{{.RunID}}">run #{{.RunID}}</a> <span class="muted">{{with .StepName}}{{.}}{{else}}{{.WorkflowName}}{{end}}</span></div>
-{{- else}}<span class="muted">—</span>{{end}}{{end}}
+{{- else}}<div class="env-line"><span class="muted">—</span></div>{{end}}{{end}}
 {{- end}}
 
 {{/* Quick deployment actions per environment, as icon buttons that keep their
-     name as hidden text (confirm.js repeats it in its popup). Data: dict P (projectRow), CSRF. */}}
+     name as hidden text (confirm.js repeats it in its popup). Every button has a
+     fixed slot (Redeploy, Turn on/off, then Troubleshoot) and an environment with
+     nothing to do keeps its line, so buttons line up down the list and each line
+     sits beside the same environment in the Health column. Data: dict P (projectRow), CSRF. */}}
 {{define "project-actions"}}{{$p := .P}}{{$csrf := .CSRF}}
-{{- range $p.Apps}}{{if or .Deployed .Failed}}{{$prod := eq .Env "prod"}}
-<div class="env-line"><span class="muted small">{{.Env}}</span>
-  {{if .Deployed}}
+{{- range $p.Apps}}{{$prod := eq .Env "prod"}}
+<div class="env-line env-actions"><span class="env-tag muted small">{{.Env}}</span>
+  {{- if .Deployed}}
   <form method="post" action="/projects/{{$p.ID}}/deploy/{{if $prod}}run{{else}}dev{{end}}"
     hx-confirm="{{if $prod}}Deploy the prod branch of {{$p.Name}} to production again?{{else}}Deploy {{$p.DefaultBranch}} of {{$p.Name}} to its dev node? Dev deployments you start are not security-reviewed.{{end}}{{if .Stopped}} This also turns {{.Env}} on.{{end}}">
     <input type="hidden" name="csrf_token" value="{{$csrf}}">
     <input type="hidden" name="confirm" value="yes">
     <button type="submit" class="secondary small icon-button" title="Redeploy {{.Env}}" {{if .Busy}}disabled{{end}}>{{template "icon" "redeploy"}}<span class="visually-hidden">Redeploy {{.Env}}</span></button>
   </form>
-  {{end}}
-  {{with .Failed}}
+  {{template "app-power" (dict "ID" $p.ID "Name" $p.Name "Env" .Env "Stopped" .Stopped "Disabled" (or .Busy $p.Locked) "Back" "projects" "Icon" true "CSRF" $csrf)}}
+  {{- else if .Failed}}<span class="icon-slot"></span><span class="icon-slot"></span>
+  {{- else}}<span class="muted">—</span>{{end}}
+  {{- with .Failed}}
   <form method="post" action="/deployments/{{.ID}}/troubleshoot"
     hx-confirm="Claude reads the log of deployment #{{.ID}} and runs read-only diagnostics on the node. The output, which can include application logs, is sent to Anthropic, and it may use API credits.">
     <input type="hidden" name="csrf_token" value="{{$csrf}}">
     <input type="hidden" name="confirm" value="yes">
     <button type="submit" class="secondary small icon-button" title="Troubleshoot {{if $prod}}prod{{else}}dev{{end}}">{{template "icon" "troubleshoot"}}<span class="visually-hidden">Troubleshoot {{if $prod}}prod{{else}}dev{{end}}</span></button>
   </form>
-  {{end}}
-  {{if .Deployed}}{{template "app-power" (dict "ID" $p.ID "Name" $p.Name "Env" .Env "Stopped" .Stopped "Disabled" (or .Busy $p.Locked) "Back" "projects" "Icon" true "CSRF" $csrf)}}{{end}}
+  {{- end}}
 </div>
-{{- end}}{{else}}<span class="muted">—</span>{{end}}
+{{- else}}<div class="env-line"><span class="muted">—</span></div>{{end}}
 {{- end}}
